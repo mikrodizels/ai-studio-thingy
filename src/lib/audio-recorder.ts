@@ -3,14 +3,34 @@ export class AudioRecorder {
   private audioContext: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private processor: AudioWorkletNode | null = null;
+  private isMuted: boolean = false;
+  public analyserNode: AnalyserNode | null = null;
 
   constructor(public sampleRate = 16000) {}
 
-  async start(onData: (base64: string) => void) {
+  async start(onData: (base64: string, rms: number) => void) {
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      this.stream.getAudioTracks().forEach((track) => {
+        track.enabled = !this.isMuted;
+      });
       this.audioContext = new AudioContext({ sampleRate: this.sampleRate });
       this.source = this.audioContext.createMediaStreamSource(this.stream);
+      
+      this.analyserNode = this.audioContext.createAnalyser();
+      this.analyserNode.fftSize = 64;
+      this.analyserNode.smoothingTimeConstant = 0.8;
+      this.source.connect(this.analyserNode);
 
       const workletCode = `
         class PCMProcessor extends AudioWorkletProcessor {
@@ -41,18 +61,29 @@ export class AudioRecorder {
       
       const blob = new Blob([workletCode], { type: 'application/javascript' });
       const url = URL.createObjectURL(blob);
-      
-      await this.audioContext.audioWorklet.addModule(url);
+      try {
+        await this.audioContext.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
       this.processor = new AudioWorkletNode(this.audioContext, 'pcm-processor');
       
       this.processor.port.onmessage = (e) => {
+        if (this.isMuted) return;
         const buffer = e.data as Int16Array;
+        let sumSquares = 0;
+        for (let i = 0; i < buffer.length; i++) {
+          const sample = buffer[i] / 32768;
+          sumSquares += sample * sample;
+        }
+        const rms = buffer.length > 0 ? Math.sqrt(sumSquares / buffer.length) : 0;
+
         const bytes = new Uint8Array(buffer.buffer);
         let binary = '';
         for (let i = 0; i < bytes.byteLength; i++) {
           binary += String.fromCharCode(bytes[i]);
         }
-        onData(btoa(binary));
+        onData(btoa(binary), rms);
       };
 
       this.source.connect(this.processor);
@@ -63,7 +94,15 @@ export class AudioRecorder {
     }
   }
 
+  setMuted(muted: boolean) {
+    this.isMuted = muted;
+    this.stream?.getAudioTracks().forEach((track) => {
+      track.enabled = !muted;
+    });
+  }
+
   stop() {
+    this.isMuted = false;
     this.processor?.disconnect();
     this.source?.disconnect();
     this.stream?.getTracks().forEach(t => t.stop());

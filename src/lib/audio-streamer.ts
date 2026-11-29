@@ -2,11 +2,32 @@ export class AudioStreamer {
   private context: AudioContext;
   private nextTime: number = 0;
   private gainNode: GainNode;
+  private muteGainNode: GainNode;
+  private isMuted: boolean = false;
+  public analyserNode: AnalyserNode;
 
   constructor(context: AudioContext) {
     this.context = context;
     this.gainNode = this.context.createGain();
-    this.gainNode.connect(this.context.destination);
+    this.analyserNode = this.context.createAnalyser();
+    this.analyserNode.fftSize = 64;
+    this.analyserNode.smoothingTimeConstant = 0.8;
+    this.muteGainNode = this.context.createGain();
+    this.muteGainNode.gain.setValueAtTime(1, this.context.currentTime);
+    this.gainNode.connect(this.analyserNode);
+    this.analyserNode.connect(this.muteGainNode);
+    this.muteGainNode.connect(this.context.destination);
+  }
+
+  setMuted(muted: boolean) {
+    this.isMuted = muted;
+    const now = this.context.currentTime;
+    this.muteGainNode.gain.cancelScheduledValues(now);
+    this.muteGainNode.gain.setTargetAtTime(muted ? 0 : 1, now, 0.015);
+  }
+
+  getMuted(): boolean {
+    return this.isMuted;
   }
 
   addPCM16(base64: string) {
@@ -35,13 +56,25 @@ export class AudioStreamer {
     this.nextTime += buffer.duration;
   }
   
+  getRemainingPlaybackMs(): number {
+    if (this.nextTime <= this.context.currentTime) return 0;
+    return Math.ceil((this.nextTime - this.context.currentTime) * 1000);
+  }
+
   stop() {
     this.nextTime = 0;
-    this.gainNode.gain.setValueAtTime(0, this.context.currentTime);
+    const prevGain = this.gainNode;
+    const now = this.context.currentTime;
+    prevGain.gain.cancelScheduledValues(now);
+    prevGain.gain.setValueAtTime(0, now);
+
+    this.gainNode = this.context.createGain();
+    this.gainNode.connect(this.analyserNode);
+
     setTimeout(() => {
-      this.gainNode.disconnect();
-      this.gainNode = this.context.createGain();
-      this.gainNode.connect(this.context.destination);
+      try {
+        prevGain.disconnect();
+      } catch {}
     }, 100);
   }
 }

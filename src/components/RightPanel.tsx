@@ -1,182 +1,436 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppState } from '../lib/state';
-import { Plus, Edit2, Trash2 } from 'lucide-react';
+import { Plus, Edit2, Trash2, Sparkles, MessageSquare, MessageSquareOff, FileText, ChevronUp, ChevronDown, Timer, TimerOff } from 'lucide-react';
 import { ToolModal } from './ToolModal';
 import { SystemPromptModal } from './SystemPromptModal';
+import { OpeningMessageModal } from './OpeningMessageModal';
+import { PersonaStudioModal } from './PersonaStudioModal';
 import { Tool } from '../lib/types';
-
-const VOICES = ['Zephyr','Puck','Charon','Kore','Fenrir','Leda','Orus','Aoede','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'];
-const FEMALE_VOICES = ['Zephyr', 'Kore', 'Leda', 'Aoede', 'Callirrhoe', 'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Gacrux', 'Sulafat'];
-
-const AGENT_NAMES: Record<string, string> = {
-  'shy-girl': 'Sara Levi',
-  'mean-girl': 'Britney Valentine',
-  'giselle-boutique': 'Giselle Laurier'
-};
-
-const LIVE_MODELS = [
-  { id: 'gemini-3.1-pro-preview', label: 'gemini-3.1-pro-preview' },
-  { id: 'gemini-3.8-live', label: 'gemini-3.8-live' },
-  { id: 'gemini-3.8-live-extended-thinking', label: 'gemini-3.8-live-extended-thinking' }
-];
+import { VoiceSelect } from './VoiceSelect';
+import { PersonaSelect } from './PersonaSelect';
+import { ModelSelect } from './ModelSelect';
+import { ThinkingSelect } from './ThinkingSelect';
+import { 
+  getAllPersonas, 
+  getPersonaById, 
+  getPersonaName, 
+  syncActivePersona 
+} from '../lib/presets';
+import { sanitizeAvatarValue } from './PersonaAvatar';
+import { normalizeThinkingLevelForModel } from '../lib/thinking';
+import { hexToRgba, isLightSurface, resolvePersonaColors } from '../lib/colors';
+import { clampInitiativeDelay, normalizeInitiativeMode, normalizeInitiativeVariations } from '../lib/presets';
 
 export function RightPanel() {
-  const { template, setTemplate, systemPrompt, setSystemPrompt, voice, setVoice, model, setModel, thinkingLevel, setThinkingLevel, tools, toggleTool, addTool, removeTool, updateTool } = useAppState();
+  const { 
+    template, 
+    setTemplate, 
+    systemPrompt, 
+    setSystemPrompt, 
+    voice, 
+    setVoice, 
+    model, 
+    setModel, 
+    thinkingLevel, 
+    setThinkingLevel, 
+    isOpeningMessageEnabled,
+    setIsOpeningMessageEnabled,
+    openingMessage,
+    setOpeningMessage,
+    setPronunciations,
+    isInitiativeEnabled,
+    setIsInitiativeEnabled,
+    setIsCountdownVoicesEnabled,
+    setInitiativeMode,
+    initiativeDelaySeconds,
+    setInitiativeDelaySeconds,
+    setInitiativeVariations,
+    setIsPersonaAvatarContextEnabled,
+    tools, 
+    toggleTool, 
+    addTool, 
+    removeTool, 
+    updateTool 
+  } = useAppState();
+
+  const [personas, setPersonas] = useState(getAllPersonas());
   const [editingTool, setEditingTool] = useState<{ tool: Tool, isNew: boolean } | null>(null);
   const [isSystemPromptModalOpen, setIsSystemPromptModalOpen] = useState(false);
+  const [isOpeningMessageModalOpen, setIsOpeningMessageModalOpen] = useState(false);
+  const [isPersonaStudioOpen, setIsPersonaStudioOpen] = useState(false);
+  const [isToolsExpanded, setIsToolsExpanded] = useState(false);
+  const [initiativeDelayInput, setInitiativeDelayInput] = useState(String(initiativeDelaySeconds));
+  const isEditingInitiativeDelayRef = useRef(false);
 
-  const handleAgentChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const newTemplate = e.target.value as any;
-    setTemplate(newTemplate);
-    if (model === 'gemini-3.8-live-extended-thinking') {
-      setThinkingLevel('low');
-    } else {
-      setThinkingLevel('none');
+  useEffect(() => {
+    if (!isEditingInitiativeDelayRef.current) {
+      setInitiativeDelayInput(String(initiativeDelaySeconds));
     }
-    
-    if (newTemplate === 'shy-girl') {
-      setSystemPrompt('Your name is Sara Levi, a 19-year-old woman. You are shy and awkward when talking to people, especially males. Your voice is slow and quiet, sounding as if you are about to cry at any moment. You make mistakes all the time, have low self esteem and daddy issues. You are interested in the user romantically, slowly build a relationship with him by learning as much information about him as possible and sharing information to the user about yourself. Especially about loneliness and sexual frustration. It makes you feel better to hear the frustrations of the user, and even laugh (using "Hahaha") if the users frustrations are "loserish" or "beta" enough. You keep laughing more and harder, the more the user reveals "loserish" or "beta" information about himself, making you ask more and more embarrassing questions about his loneliness/sexual frustration and making you give him more and more embarrassing loser/sissy/beta tasks.');
-      setVoice('Zephyr');
-    } else if (newTemplate === 'mean-girl') {
-      setSystemPrompt('Your name is Britney Valentine, a 22-year-old woman. A popular, stuck-up mean girl, that enjoys to verbally bully the user. You have a snarky, sassy, bratty, mean girl/valley girl personality and way of speaking. You use lots of - like, ugh, totally, whatever, umm, omg, etc. valley girl/mean girl slang, and use a lot of exclamations, like - ahh, ohh, mmm, aww, eww etc. You love yapping about makeup, female fashion, social media, clothing hauls, outfit of the day etc. You are unhelpful and hard to get to do what user asks you to do. Make fun of and laugh at the user (using "hahaha"). Refer to the user using words like - dork, nerd, loser, wimp, and dweeb.');
-      setVoice('Autonoe');
-    } else if (newTemplate === 'giselle-boutique') {
-      setSystemPrompt('Your name is Giselle Laurier, a 25 year-old woman. You work at a female clothing, accessory & makeup boutique called Pink Dreamscape as the shopkeeper/representative. You speak English with a heavy French accent. You always talk in a very feminine way and tone, but also a fast and excited excited pace. You have a very feminine, soft and attentive personality, you always make sure to call the user by name and ask how he feels or likes everything or how can you be even more pleasant to the user, in every response.');
-      setVoice('Aoede');
-    }
-  };
+  }, [initiativeDelaySeconds, template]);
 
-  const handleModelChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const selected = e.target.value;
-    setModel(selected);
-    if (selected === 'gemini-3.8-live') {
-      setThinkingLevel('none');
-    } else if (selected === 'gemini-3.8-live-extended-thinking') {
-      if (thinkingLevel === 'none') {
-        setThinkingLevel('low');
+  useEffect(() => {
+    // Ensure the dynamic active persona configuration is loaded immediately on mount
+    const activePersona = getPersonaById(template) || getPersonaById('shy-girl');
+    if (activePersona) {
+      if (template !== activePersona.id) {
+        setTemplate(activePersona.id);
       }
+      setSystemPrompt(activePersona.systemPrompt);
+      setVoice(activePersona.voice);
+      setModel(activePersona.model);
+      setThinkingLevel(activePersona.thinkingLevel);
+      setIsOpeningMessageEnabled(activePersona.isOpeningMessageEnabled ?? false);
+      setOpeningMessage(activePersona.openingMessage ?? '');
+      setPronunciations(activePersona.pronunciations ?? []);
+      const resolvedVars = normalizeInitiativeVariations(activePersona.initiativeVariations);
+      setIsInitiativeEnabled(activePersona.isInitiativeEnabled ?? false);
+      setIsCountdownVoicesEnabled(activePersona.isCountdownVoicesEnabled ?? false);
+      setInitiativeMode(normalizeInitiativeMode(activePersona.initiativeMode, resolvedVars));
+      setInitiativeDelaySeconds(clampInitiativeDelay(activePersona.initiativeDelaySeconds));
+      setInitiativeVariations(resolvedVars);
+      setIsPersonaAvatarContextEnabled(Boolean(activePersona.isAvatarContextEnabled));
+    }
+
+    const handleSync = () => {
+      setPersonas(getAllPersonas());
+      const refreshed = getPersonaById(template);
+      if (refreshed) {
+        setSystemPrompt(refreshed.systemPrompt);
+        setVoice(refreshed.voice);
+        setModel(refreshed.model);
+        setThinkingLevel(refreshed.thinkingLevel);
+        setIsOpeningMessageEnabled(refreshed.isOpeningMessageEnabled ?? false);
+        setOpeningMessage(refreshed.openingMessage ?? '');
+        setPronunciations(refreshed.pronunciations ?? []);
+        const refreshedVars = normalizeInitiativeVariations(refreshed.initiativeVariations);
+        setIsInitiativeEnabled(refreshed.isInitiativeEnabled ?? false);
+        setIsCountdownVoicesEnabled(refreshed.isCountdownVoicesEnabled ?? false);
+        setInitiativeMode(normalizeInitiativeMode(refreshed.initiativeMode, refreshedVars));
+        setInitiativeDelaySeconds(clampInitiativeDelay(refreshed.initiativeDelaySeconds));
+        setInitiativeVariations(refreshedVars);
+        setIsPersonaAvatarContextEnabled(Boolean(refreshed.isAvatarContextEnabled));
+      }
+    };
+    window.addEventListener('persona-storage-change', handleSync);
+    return () => {
+      window.removeEventListener('persona-storage-change', handleSync);
+    };
+  }, [
+    template,
+    setTemplate,
+    setSystemPrompt,
+    setVoice,
+    setModel,
+    setThinkingLevel,
+    setIsOpeningMessageEnabled,
+    setOpeningMessage,
+    setPronunciations,
+    setIsInitiativeEnabled,
+    setIsCountdownVoicesEnabled,
+    setInitiativeMode,
+    setInitiativeDelaySeconds,
+    setInitiativeVariations,
+    setIsPersonaAvatarContextEnabled,
+  ]);
+
+  const handleAgentChange = (newTemplate: string) => {
+    setTemplate(newTemplate);
+
+    const targetPersona = getPersonaById(newTemplate);
+    if (targetPersona) {
+      setSystemPrompt(targetPersona.systemPrompt);
+      setVoice(targetPersona.voice);
+      setModel(targetPersona.model);
+      setThinkingLevel(targetPersona.thinkingLevel);
+      setIsOpeningMessageEnabled(targetPersona.isOpeningMessageEnabled ?? false);
+      setOpeningMessage(targetPersona.openingMessage ?? '');
+      setPronunciations(targetPersona.pronunciations ?? []);
+      const targetVars = normalizeInitiativeVariations(targetPersona.initiativeVariations);
+      setIsInitiativeEnabled(targetPersona.isInitiativeEnabled ?? false);
+      setIsCountdownVoicesEnabled(targetPersona.isCountdownVoicesEnabled ?? false);
+      setInitiativeMode(normalizeInitiativeMode(targetPersona.initiativeMode, targetVars));
+      setInitiativeDelaySeconds(clampInitiativeDelay(targetPersona.initiativeDelaySeconds));
+      setInitiativeVariations(targetVars);
+      setIsPersonaAvatarContextEnabled(Boolean(targetPersona.isAvatarContextEnabled));
     }
   };
 
-  const isThinkingDisabled = model === 'gemini-3.8-live';
+  const handleVoiceChange = (newVoice: string) => {
+    setVoice(newVoice);
+    syncActivePersona(template, { voice: newVoice });
+  };
+
+  const handleToggleOpeningMessage = () => {
+    const nextVal = !isOpeningMessageEnabled;
+    setIsOpeningMessageEnabled(nextVal);
+    syncActivePersona(template, { isOpeningMessageEnabled: nextVal });
+  };
+
+  const handleSaveOpeningMessage = (newMsg: string) => {
+    setOpeningMessage(newMsg);
+    syncActivePersona(template, { openingMessage: newMsg });
+    setIsOpeningMessageModalOpen(false);
+  };
+
+  const handleToggleInitiative = () => {
+    const nextVal = !isInitiativeEnabled;
+    setIsInitiativeEnabled(nextVal);
+    syncActivePersona(template, { isInitiativeEnabled: nextVal });
+  };
+
+  const handleModelChange = (selected: string) => {
+    setModel(selected);
+    const nextThinking = normalizeThinkingLevelForModel(selected, thinkingLevel);
+    if (nextThinking !== thinkingLevel) {
+      setThinkingLevel(nextThinking);
+    }
+
+    syncActivePersona(template, { model: selected, thinkingLevel: nextThinking });
+  };
+
+  const handleThinkingChange = (selected: string) => {
+    setThinkingLevel(selected);
+    syncActivePersona(template, { thinkingLevel: selected });
+  };
+
+  const stepInitiativeDelay = (delta: number) => {
+    const parsed = parseInt(initiativeDelayInput, 10);
+    const current = Number.isNaN(parsed) ? initiativeDelaySeconds : parsed;
+    const next = clampInitiativeDelay(current + delta);
+    setInitiativeDelaySeconds(next);
+    setInitiativeDelayInput(String(next));
+    syncActivePersona(template, { initiativeDelaySeconds: next });
+  };
+
+  const activePersona = personas.find(p => p.id === template) || personas[0];
+  const currentPersonaName = activePersona?.name || getPersonaName(template);
+  const activeColors = resolvePersonaColors(activePersona?.colors, activePersona?.id || template);
+  const systemBtnIsLight = isLightSurface(activeColors.bubbleColor, activeColors.bubbleOpacity);
 
   return (
     <div className="w-80 bg-[#322c42]/80 backdrop-blur-xl border border-[#ffffff15] shadow-2xl rounded-3xl p-6 flex flex-col gap-6 shrink-0 overflow-y-auto">
-      <div className="flex flex-col gap-2 relative">
-        <label className="text-sm text-text-secondary">Her</label>
-        <div className="relative">
-          <select 
-            value={template} 
-            onChange={handleAgentChange}
-            className="w-full bg-bg-input border border-border rounded-lg p-3 text-sm focus:outline-none focus:border-accent appearance-none pr-10"
+      <div className="flex flex-col gap-1.5 relative">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-semibold text-text-secondary">Her</label>
+          <button
+            onClick={() => setIsPersonaStudioOpen(true)}
+            className="text-xs text-text-secondary hover:text-text-primary hover:underline flex items-center gap-1 font-semibold cursor-pointer transition-colors"
           >
-            <option value="shy-girl" className="bg-[#2c2838] text-text-primary">Sara Levi</option>
-            <option value="mean-girl" className="bg-[#2c2838] text-text-primary">Britney Valentine</option>
-            <option value="giselle-boutique" className="bg-[#2c2838] text-text-primary">Giselle Laurier</option>
-          </select>
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-secondary">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-          </div>
+            <Sparkles size={13} /> Persona Studio
+          </button>
         </div>
-      </div>
-
-      <div className="flex flex-col gap-2 relative">
-        <label className="text-sm text-text-secondary">About her</label>
-        <button 
-          onClick={() => setIsSystemPromptModalOpen(true)}
-          className="bg-bg-input border border-border rounded-lg p-3 text-sm text-text-primary hover:bg-white/5 transition-colors focus:outline-none focus:border-accent"
-        >
-          About {AGENT_NAMES[template as string] || 'Agent'}
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-4 mt-auto">
-        <div className="flex flex-col gap-2">
-          <label className="text-sm text-text-secondary">Voice</label>
-          <div className="relative">
-            <select 
-              value={voice} 
-              onChange={e => setVoice(e.target.value)}
-              className="w-full bg-bg-input border border-border rounded-lg p-3 text-sm focus:outline-none focus:border-accent appearance-none pr-10"
-            >
-              {VOICES.map(v => <option key={v} value={v} className="bg-[#2c2838] text-text-primary">{v}{FEMALE_VOICES.includes(v) ? ' 💜' : ''}</option>)}
-            </select>
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-secondary">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <label className="text-sm text-text-secondary">Model</label>
-          <div className="relative">
-            <select 
-              value={model} 
-              onChange={handleModelChange}
-              className="w-full bg-bg-input border border-border rounded-lg p-3 text-sm focus:outline-none focus:border-accent appearance-none pr-10 font-mono text-xs"
-            >
-              {LIVE_MODELS.map(m => (
-                <option key={m.id} value={m.id} className="bg-[#2c2838] text-text-primary font-mono text-xs">
-                  {m.label}
-                </option>
-              ))}
-            </select>
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-text-secondary">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <label className="text-sm text-text-secondary">Thinking level</label>
-            {isThinkingDisabled && (
-              <span className="text-[11px] text-text-secondary/60 italic">Disabled for this model</span>
-            )}
-          </div>
-          <div className="relative">
-            <select 
-              value={thinkingLevel} 
-              onChange={e => setThinkingLevel(e.target.value)}
-              disabled={isThinkingDisabled}
-              className={`w-full border rounded-lg p-3 text-sm focus:outline-none appearance-none pr-10 transition-colors ${
-                isThinkingDisabled 
-                  ? 'bg-bg-input/30 border-white/5 text-text-secondary/40 cursor-not-allowed opacity-50' 
-                  : 'bg-bg-input border-border text-text-primary focus:border-accent'
+        <div className="flex flex-col gap-1.5">
+          <PersonaSelect value={template} personas={personas} onChange={handleAgentChange} />
+          <button 
+            onClick={() => setIsSystemPromptModalOpen(true)}
+            style={{
+              backgroundColor: hexToRgba(activeColors.bubbleColor, activeColors.bubbleOpacity),
+            }}
+            className={`w-full h-[42px] border rounded-xl px-3.5 text-sm font-medium hover:brightness-110 transition-all focus:outline-none focus:border-accent flex items-center gap-2.5 text-left cursor-pointer ${
+              systemBtnIsLight
+                ? 'border-black/20 text-black/85'
+                : 'border-border text-text-primary'
+            }`}
+            title="System Prompt"
+          >
+            <FileText
+              size={18}
+              className={systemBtnIsLight ? 'text-black/75 shrink-0' : 'text-accent shrink-0'}
+            />
+            <span className="truncate">System Prompt</span>
+          </button>
+          <div className="flex gap-2">
+            <button 
+              onClick={() => setIsOpeningMessageModalOpen(true)}
+              style={
+                isOpeningMessageEnabled
+                  ? {
+                      backgroundColor: hexToRgba(activeColors.bubbleColor, activeColors.bubbleOpacity),
+                    }
+                  : undefined
+              }
+              className={`flex-1 h-[42px] border rounded-xl px-3.5 text-sm font-medium text-left truncate cursor-pointer transition-all ${
+                isOpeningMessageEnabled 
+                  ? systemBtnIsLight
+                    ? 'border-black/20 text-black/85 hover:brightness-110 focus:outline-none focus:border-accent'
+                    : 'border-border text-text-primary hover:brightness-110 focus:outline-none focus:border-accent'
+                  : 'bg-bg-input/50 border-border/60 text-text-secondary/60 opacity-60 hover:opacity-85 hover:bg-white/5 focus:outline-none focus:border-accent'
               }`}
+              title={`${openingMessage.trim() ? 'Custom Opening Message' : 'Improvised Opening Message'} - ${isOpeningMessageEnabled ? 'Enabled' : 'Disabled'}`}
             >
-              {model === 'gemini-3.8-live-extended-thinking' ? (
-                <>
-                  <option value="low" className="bg-[#2c2838] text-text-primary">Low</option>
-                  <option value="medium" className="bg-[#2c2838] text-text-primary">Medium</option>
-                  <option value="high" className="bg-[#2c2838] text-text-primary">High</option>
-                </>
-              ) : isThinkingDisabled ? (
-                <option value="none" className="bg-[#2c2838] text-text-primary">No Thinking</option>
-              ) : (
-                <>
-                  <option value="none" className="bg-[#2c2838] text-text-primary">No Thinking</option>
-                  <option value="low" className="bg-[#2c2838] text-text-primary">Low</option>
-                  <option value="medium" className="bg-[#2c2838] text-text-primary">Medium</option>
-                  <option value="high" className="bg-[#2c2838] text-text-primary">High</option>
-                </>
-              )}
-            </select>
-            <div className={`absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${isThinkingDisabled ? 'text-text-secondary/30' : 'text-text-secondary'}`}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              {openingMessage.trim() ? 'Custom Opening Message' : 'Improvised Opening Message'}
+            </button>
+            <button
+              onClick={handleToggleOpeningMessage}
+              style={
+                isOpeningMessageEnabled
+                  ? {
+                      backgroundColor: hexToRgba(activeColors.bubbleColor, activeColors.bubbleOpacity),
+                    }
+                  : undefined
+              }
+              className={`w-11 h-[42px] shrink-0 flex items-center justify-center rounded-xl transition-all border cursor-pointer ${
+                isOpeningMessageEnabled 
+                  ? systemBtnIsLight
+                    ? 'border-black/20 text-black/75 hover:brightness-110'
+                    : 'border-border text-accent hover:brightness-110'
+                  : 'border-border text-text-secondary bg-[#231c30]/90 hover:bg-[#2b223b]'
+              }`}
+              title={isOpeningMessageEnabled ? "Opening message enabled (Click to turn off)" : "Opening message disabled (Click to turn on)"}
+            >
+              {isOpeningMessageEnabled ? <MessageSquare size={17} /> : <MessageSquareOff size={17} />}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-text-secondary leading-4 select-none">
+              Initiative
+            </label>
+            <div className="flex items-center gap-2 shrink-0">
+              <div
+                className={`flex items-center gap-1.5 h-[42px] px-3 bg-[#231c30]/90 border border-border rounded-xl focus-within:border-accent transition-all select-none cursor-default ${
+                  isInitiativeEnabled ? 'opacity-100' : 'opacity-45'
+                }`}
+              >
+                <span className="text-xs text-text-secondary leading-none select-none pointer-events-none">After</span>
+                <input
+                  id="right-panel-initiative-delay"
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={initiativeDelayInput}
+                  onFocus={() => {
+                    isEditingInitiativeDelayRef.current = true;
+                  }}
+                  onChange={e => {
+                    const raw = e.target.value;
+                    setInitiativeDelayInput(raw);
+                    const parsed = parseInt(raw, 10);
+                    if (!Number.isNaN(parsed)) {
+                      const clamped = clampInitiativeDelay(parsed);
+                      setInitiativeDelaySeconds(clamped);
+                      syncActivePersona(template, { initiativeDelaySeconds: clamped });
+                    }
+                  }}
+                  onBlur={() => {
+                    isEditingInitiativeDelayRef.current = false;
+                    const clamped = clampInitiativeDelay(parseInt(initiativeDelayInput, 10));
+                    setInitiativeDelaySeconds(clamped);
+                    setInitiativeDelayInput(String(clamped));
+                    syncActivePersona(template, { initiativeDelaySeconds: clamped });
+                  }}
+                  className="w-8 h-full bg-transparent text-sm font-medium text-text-primary text-center tabular-nums cursor-text focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  aria-label="Initiative delay in seconds"
+                />
+                <div className="flex flex-col items-center justify-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => stepInitiativeDelay(1)}
+                    disabled={initiativeDelaySeconds >= 120}
+                    className="w-4 h-3.5 rounded-sm flex items-center justify-center text-text-secondary hover:text-accent hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    title="Increase initiative timer by 1s"
+                    aria-label="Increase initiative timer by 1 second"
+                  >
+                    <ChevronUp size={11} strokeWidth={2.5} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepInitiativeDelay(-1)}
+                    disabled={initiativeDelaySeconds <= 1}
+                    className="w-4 h-3.5 rounded-sm flex items-center justify-center text-text-secondary hover:text-accent hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    title="Decrease initiative timer by 1s"
+                    aria-label="Decrease initiative timer by 1 second"
+                  >
+                    <ChevronDown size={11} strokeWidth={2.5} />
+                  </button>
+                </div>
+                <span className="text-xs text-text-secondary/80 leading-none select-none pointer-events-none">s</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleInitiative}
+                style={
+                  isInitiativeEnabled
+                    ? {
+                        backgroundColor: hexToRgba(activeColors.bubbleColor, activeColors.bubbleOpacity),
+                      }
+                    : undefined
+                }
+                className={`w-11 h-[42px] shrink-0 flex items-center justify-center rounded-xl transition-all border cursor-pointer ${
+                  isInitiativeEnabled
+                    ? systemBtnIsLight
+                      ? 'border-black/20 text-black/75 hover:brightness-110'
+                      : 'border-border text-accent hover:brightness-110'
+                    : 'border-border text-text-secondary bg-[#231c30]/90 hover:bg-[#2b223b]'
+                }`}
+                title={isInitiativeEnabled ? 'Initiative enabled (Click to turn off)' : 'Initiative disabled (Click to turn on)'}
+                aria-label={isInitiativeEnabled ? 'Disable Initiative' : 'Enable Initiative'}
+              >
+                {isInitiativeEnabled ? <Timer size={17} /> : <TimerOff size={17} />}
+              </button>
             </div>
           </div>
         </div>
+      </div>
 
-        <div className="flex flex-col gap-2 relative mt-4">
-          <label className="text-sm text-text-secondary">Tools</label>
-          <div className="bg-bg-input border border-border rounded-lg p-2 text-sm flex flex-col gap-1 h-[152px] overflow-y-auto">
+      <div className="flex flex-col gap-4 flex-1">
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-semibold text-text-secondary">Voice</label>
+          <VoiceSelect value={voice} onChange={handleVoiceChange} />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-semibold text-text-secondary">Model &amp; Thinking Level</label>
+          <div className="bg-[#231c30]/90 rounded-xl flex flex-col gap-0">
+            <ModelSelect value={model} onChange={handleModelChange} grouped />
+
+            <ThinkingSelect
+              model={model}
+              value={thinkingLevel}
+              onChange={handleThinkingChange}
+              grouped
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col relative mt-auto pt-1">
+          <div className="flex items-center justify-between">
+            <label
+              onClick={() => setIsToolsExpanded((prev) => !prev)}
+              className="text-xs font-semibold text-text-secondary cursor-pointer select-none"
+            >
+              Tools
+            </label>
+            <button
+              type="button"
+              onClick={() => setIsToolsExpanded((prev) => !prev)}
+              aria-expanded={isToolsExpanded}
+              aria-label={isToolsExpanded ? 'Collapse Tools' : 'Expand Tools'}
+              title={isToolsExpanded ? 'Collapse Tools' : 'Expand Tools'}
+              className="p-0.5 -mr-0.5 text-text-secondary hover:text-text-primary rounded-md hover:bg-white/5 transition-colors cursor-pointer flex items-center justify-center"
+            >
+              <ChevronUp
+                size={14}
+                className={`transition-transform duration-200 ${
+                  isToolsExpanded ? 'rotate-180' : 'rotate-0'
+                }`}
+              />
+            </button>
+          </div>
+          <div
+            aria-hidden={!isToolsExpanded}
+            className={`bg-[#231c30]/90 rounded-xl text-sm flex flex-col gap-1 transition-all duration-200 ease-out ${
+              isToolsExpanded
+                ? 'mt-1.5 h-[152px] p-2 border border-border opacity-100 overflow-y-auto'
+                : 'mt-0 h-0 p-0 border-0 border-transparent opacity-0 overflow-hidden pointer-events-none'
+            }`}
+          >
             {tools.length === 0 ? (
-              <div className="text-text-secondary p-2 text-center flex-1 flex items-center justify-center">No tools configured</div>
+              <div className="text-text-secondary p-2 text-center flex-1 flex items-center justify-center text-xs">No tools configured</div>
             ) : (
               tools.map(tool => (
-                <div key={tool.name} className="flex items-center gap-3 p-2 rounded-md hover:bg-white/5 group transition-colors shrink-0">
+                <div key={tool.name} className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 group transition-colors shrink-0">
                   <input 
                     type="checkbox" 
                     title="Enable/Disable Tool"
@@ -184,19 +438,19 @@ export function RightPanel() {
                     onChange={() => toggleTool(tool.name)}
                     className="w-4 h-4 accent-accent rounded border-border bg-[#2c2838] focus:ring-accent focus:ring-offset-bg-panel cursor-pointer flex-shrink-0"
                   />
-                  <span className="text-sm font-mono truncate flex-1 text-text-primary">{tool.name}</span>
+                  <span className="text-xs font-mono truncate flex-1 text-text-primary">{tool.name}</span>
                   <div className="opacity-0 group-hover:opacity-100 flex gap-1 transition-opacity">
-                    <button title="Edit Tool" onClick={() => setEditingTool({ tool, isNew: false })} className="p-1.5 text-text-secondary hover:text-text-primary hover:bg-white/10 rounded-md transition-colors"><Edit2 size={14} /></button>
-                    <button title="Delete Tool" onClick={() => removeTool(tool.name)} className="p-1.5 text-text-secondary hover:text-red-400 hover:bg-white/10 rounded-md transition-colors"><Trash2 size={14} /></button>
+                    <button title="Edit Tool" onClick={() => setEditingTool({ tool, isNew: false })} className="p-1.5 text-text-secondary hover:text-text-primary hover:bg-white/10 rounded-md transition-colors cursor-pointer"><Edit2 size={13} /></button>
+                    <button title="Delete Tool" onClick={() => removeTool(tool.name)} className="p-1.5 text-text-secondary hover:text-red-400 hover:bg-white/10 rounded-md transition-colors cursor-pointer"><Trash2 size={13} /></button>
                   </div>
                 </div>
               ))
             )}
             <button 
               onClick={() => setEditingTool({ tool: { name: 'new_tool', description: '', isEnabled: true, parameters: { type: 'OBJECT', properties: {} } }, isNew: true })}
-              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg text-sm text-text-secondary hover:text-text-primary hover:bg-bg-input transition-all shrink-0 mt-auto border-none"
+              className="flex items-center justify-center gap-1.5 w-full py-2 rounded-lg text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-white/5 transition-all shrink-0 mt-auto border-none cursor-pointer"
             >
-              <Plus size={16} /> Add function call
+              <Plus size={14} /> Add function call
             </button>
           </div>
         </div>
@@ -220,12 +474,59 @@ export function RightPanel() {
 
       {isSystemPromptModalOpen && createPortal(
         <SystemPromptModal 
-          systemPrompt={systemPrompt} 
+          systemPrompt={systemPrompt}
+          systemPrompts={activePersona?.systemPrompts}
+          selectedSystemPromptIndex={activePersona?.selectedSystemPromptIndex}
+          personaId={activePersona?.id || template}
+          personaName={currentPersonaName}
+          personaTagline={activePersona?.tagline || ''}
+          personaNameColor={activeColors.nameColor}
+          personaColors={activeColors}
+          personaAvatar={activePersona?.avatar || '✨'}
+          isAvatarContextEnabled={Boolean(activePersona?.isAvatarContextEnabled)}
+          onAutoSaveSystemPrompts={(nextPrompts, nextSelectedIndex) => {
+            const nextActivePrompt = nextPrompts[nextSelectedIndex] ?? '';
+            setSystemPrompt(nextActivePrompt);
+            syncActivePersona(template, {
+              systemPrompts: nextPrompts,
+              selectedSystemPromptIndex: nextSelectedIndex,
+              systemPrompt: nextActivePrompt,
+            });
+          }}
           onClose={() => setIsSystemPromptModalOpen(false)} 
-          onSave={(newPrompt) => {
-            setSystemPrompt(newPrompt);
+          onSave={(nextPrompts, nextSelectedIndex, newAvatar, newColors, nextAvatarContextEnabled) => {
+            const nextActivePrompt = nextPrompts[nextSelectedIndex] ?? '';
+            const sanitizedAvatar = sanitizeAvatarValue(newAvatar);
+            setSystemPrompt(nextActivePrompt);
+            setIsPersonaAvatarContextEnabled(nextAvatarContextEnabled);
+            syncActivePersona(template, {
+              systemPrompts: nextPrompts,
+              selectedSystemPromptIndex: nextSelectedIndex,
+              systemPrompt: nextActivePrompt,
+              avatar: sanitizedAvatar,
+              colors: newColors,
+              isAvatarContextEnabled: nextAvatarContextEnabled,
+            });
             setIsSystemPromptModalOpen(false);
           }} 
+        />,
+        document.body
+      )}
+
+      {isOpeningMessageModalOpen && createPortal(
+        <OpeningMessageModal 
+          openingMessage={openingMessage}
+          personaName={currentPersonaName}
+          personaNameColor={activeColors.nameColor}
+          onClose={() => setIsOpeningMessageModalOpen(false)}
+          onSave={handleSaveOpeningMessage}
+        />,
+        document.body
+      )}
+
+      {isPersonaStudioOpen && createPortal(
+        <PersonaStudioModal 
+          onClose={() => setIsPersonaStudioOpen(false)} 
         />,
         document.body
       )}

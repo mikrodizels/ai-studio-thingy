@@ -10,6 +10,13 @@
   --color-text-secondary: #a8a0b8;
 }
 
+.overflow-y-auto,
+.overflow-y-scroll,
+.overflow-auto,
+textarea:not(.overflow-hidden) {
+  scrollbar-gutter: stable;
+}
+
 body {
   background-color: var(--color-bg-main);
   color: var(--color-text-primary);

@@ -1,5 +1,5 @@
 {
-  "name": "Rebuilt_Sandbox",
+  "name": "LiveChatSandbox",
   "description": "Live AI Chat with screen sharing capabilities",
   "requestFramePermissions": [
     "microphone",
