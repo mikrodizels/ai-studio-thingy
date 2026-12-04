@@ -64,6 +64,7 @@ export function preloadCountdownAudioForVoice(voiceName: string): void {
 
 export const SNAPBACK_INDICATOR_AUDIO_URL = '/audio/snapback-indicator.webm';
 export const TOOL_SFX_AUDIO_URL = '/audio/tool-sfx.webm';
+export const LOOP_GUARD_SFX_AUDIO_URL = '/audio/loop-guard-sfx.webm';
 
 function playAudioClip(url: string): void {
   if (typeof window === 'undefined') return;
@@ -110,4 +111,13 @@ export function preloadToolSfxSound(): void {
 
 export function playToolSfxSound(): void {
   playAudioClip(TOOL_SFX_AUDIO_URL);
+}
+
+export function preloadLoopGuardSound(): void {
+  if (typeof window === 'undefined') return;
+  loadAudioBuffer(LOOP_GUARD_SFX_AUDIO_URL).catch(() => {});
+}
+
+export function playLoopGuardSound(): void {
+  playAudioClip(LOOP_GUARD_SFX_AUDIO_URL);
 }

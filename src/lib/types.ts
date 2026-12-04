@@ -54,6 +54,7 @@ export interface PersonaPreset {
   initiativeDelaySeconds?: number;
   initiativeVariations?: AutopromptVariation[];
   isAvatarContextEnabled?: boolean;
+  isProactiveVideoEnabled?: boolean;
 }
 
 export interface Tool {
@@ -78,6 +79,15 @@ export interface SnapbackFxMeta {
   triggeredAt: number;
 }
 
+export interface LoopGuardPurgeMeta {
+  id: string;
+  removedText: string;
+  replyCount: number;
+  personaName: string;
+  targetTurnIds: string[];
+  triggeredAt: number;
+}
+
 export interface ConversationTurn {
   id: string;
   timestamp: Date;
@@ -96,20 +106,24 @@ export interface ConversationTurn {
   variants?: TurnVariant[];
   currentVariantIndex?: number;
   snapbackFx?: SnapbackFxMeta;
+  loopGuardPurge?: LoopGuardPurgeMeta;
 }
 
-export type BannedSpeechRecoveryMode = 'regenerate' | 'snapback';
+export type ReplyBlacklistRecoveryMode = 'regenerate' | 'snapback';
 
-export interface BannedSpeechConfig {
+export interface ReplyBlacklistConfig {
   phrases: string[];
   consecutiveThreshold: number;
-  recoveryMode: BannedSpeechRecoveryMode;
+  recoveryMode: ReplyBlacklistRecoveryMode;
   snapbackText: string;
+  snapbackVariants: string[];
   snapbackAutoContinue: boolean;
   snapbackSoundEnabled: boolean;
+  snapbackDeleteOrphaned: boolean;
 }
 
 export interface StoryMemoryState {
+  isEnabled?: boolean;
   summary: string;
   summarizedUpToTurnId: string | null;
   summarizedTurnCount: number;
@@ -123,6 +137,9 @@ export interface PersonaStabilityConfig {
   autoReanchorTurnInterval: number;
   verbatimTurnWindow: number;
   antiRepetitionEnabled: boolean;
+  loopGuardReplyCount: number;
+  loopGuardMinChars: number;
+  loopGuardSoundEnabled: boolean;
 }
 
 export interface LiveTokenMetrics {

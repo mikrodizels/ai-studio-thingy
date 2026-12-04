@@ -51,7 +51,7 @@ export function WallpaperEffectsModal({
       onClick={onClose}
     >
       <div
-        className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-full max-w-2xl max-h-[calc(100vh-2rem)] flex flex-col shadow-2xl overflow-hidden font-sans text-xs leading-relaxed"
+        className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-[1346px] max-w-[calc(100vw-2rem)] h-[740px] max-h-[calc(100vh-2rem)] flex flex-col shadow-2xl overflow-hidden font-sans text-xs leading-relaxed"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -79,25 +79,27 @@ export function WallpaperEffectsModal({
         </div>
 
         {/* Body */}
-        <div className="p-6 bg-[#251f33] flex flex-col gap-5 flex-1 min-h-0 overflow-y-auto">
+        <div className="p-6 bg-[#251f33] flex flex-col lg:flex-row gap-6 flex-1 min-h-0 overflow-y-auto items-center lg:items-stretch">
           {/* Large 1920:870 Preview */}
-          <div
-            className="relative w-full rounded-2xl overflow-hidden bg-black/50 border border-white/15 shadow-inner select-none shrink-0"
-            style={{ aspectRatio: '1920 / 870' }}
-          >
-            <WallpaperStage
-              src={resolvedUrl}
-              alt={`${personaName || 'Persona'} wallpaper preview`}
-              effects={normalized}
-              bubbleColor={bubbleColor}
-              blurScale={0.48}
-            />
+          <div className="flex-1 min-w-0 w-full flex items-center justify-center">
+            <div
+              className="relative w-full max-h-full rounded-2xl overflow-hidden bg-black/50 border border-white/15 shadow-inner select-none"
+              style={{ aspectRatio: '1920 / 870' }}
+            >
+              <WallpaperStage
+                src={resolvedUrl}
+                alt={`${personaName || 'Persona'} wallpaper preview`}
+                effects={normalized}
+                bubbleColor={bubbleColor}
+                blurScale={0.58}
+              />
+            </div>
           </div>
 
           {/* Sliders (0% to 100%) */}
-          <div className="flex flex-col gap-4">
+          <div className="w-full lg:w-[380px] shrink-0 bg-[#201a2c] border border-white/10 rounded-2xl p-5 flex flex-col justify-center gap-6">
             {/* Blur */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-text-secondary">
                   Blur
@@ -119,7 +121,7 @@ export function WallpaperEffectsModal({
             </div>
 
             {/* Tint */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-text-secondary">
                   Tint
@@ -144,7 +146,7 @@ export function WallpaperEffectsModal({
             </div>
 
             {/* Vignette */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-text-secondary">
                   Vignette
@@ -169,7 +171,7 @@ export function WallpaperEffectsModal({
             </div>
 
             {/* Color (Bubble Color) */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-semibold text-text-secondary">

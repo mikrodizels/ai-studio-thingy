@@ -5,11 +5,13 @@ import {
   loadAudioBuffer,
   setCachedAudioBuffer,
 } from '../lib/audioClips';
+import { isGemini4LiveModel } from '../lib/thinking';
 
 export interface FemaleVoice {
   name: string;
   word: string;
   desc: string;
+  gemini4LiveOnly?: boolean;
 }
 
 export const FEMALE_VOICES: FemaleVoice[] = [
@@ -28,13 +30,53 @@ export const FEMALE_VOICES: FemaleVoice[] = [
   { name: 'Sulafat', word: 'warm', desc: 'Warm, Middle Pitch' },
 ];
 
+export const GEMINI_4_LIVE_FEMALE_VOICES: FemaleVoice[] = [
+  { name: 'Cleo', word: 'warm', desc: 'Warm and engaging, Med-high pitch', gemini4LiveOnly: true },
+  { name: 'Enya', word: 'direct', desc: 'Direct and professional, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Fola', word: 'friendly', desc: 'Clear and friendly, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Hali', word: 'calm', desc: 'Calm and comforting, Med-high pitch', gemini4LiveOnly: true },
+  { name: 'Jori', word: 'warm', desc: 'Warm and approachable, Med-low pitch', gemini4LiveOnly: true },
+  { name: 'Kira', word: 'confident', desc: 'Cool and confident, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Lora', word: 'friendly', desc: 'Clear and friendly, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Lumi', word: 'warm', desc: 'Warm and approachable, Low pitch', gemini4LiveOnly: true },
+  { name: 'Nika', word: 'warm', desc: 'Warm and approachable, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Nyla', word: 'direct', desc: 'Direct and professional, Med-high pitch', gemini4LiveOnly: true },
+  { name: 'Rina', word: 'gentle', desc: 'Gentle and relaxed, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Sami', word: 'confident', desc: 'Cool and confident, Low pitch', gemini4LiveOnly: true },
+  { name: 'Sola', word: 'gentle', desc: 'Gentle and relaxed, Very high pitch', gemini4LiveOnly: true },
+  { name: 'Tari', word: 'confident', desc: 'Confident and clear, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Tavi', word: 'intimate', desc: 'Quiet and intimate, Med-high pitch', gemini4LiveOnly: true },
+  { name: 'Tova', word: 'soothing', desc: 'Resonant and soothing, Med-low pitch', gemini4LiveOnly: true },
+  { name: 'Veda', word: 'warm', desc: 'Warm and approachable, High pitch', gemini4LiveOnly: true },
+  { name: 'Zali', word: 'empathetic', desc: 'Warm and empathetic, Medium pitch', gemini4LiveOnly: true },
+  { name: 'Zuri', word: 'natural', desc: 'Natural and clear, Medium pitch', gemini4LiveOnly: true },
+];
+
+export const ALL_FEMALE_VOICES: FemaleVoice[] = [
+  ...FEMALE_VOICES,
+  ...GEMINI_4_LIVE_FEMALE_VOICES,
+];
+
+export function getVoicesForModel(modelId?: string): FemaleVoice[] {
+  return isGemini4LiveModel(modelId) ? ALL_FEMALE_VOICES : FEMALE_VOICES;
+}
+
+export function normalizeVoiceForModel(modelId: string | undefined, voiceName?: string): string {
+  const available = getVoicesForModel(modelId);
+  const match = available.find(
+    (v) => v.name.toLowerCase() === (voiceName || '').trim().toLowerCase()
+  );
+  return match ? match.name : available[0].name;
+}
+
 interface VoiceSelectProps {
   value: string;
   onChange: (voiceName: string) => void;
+  model?: string;
   compact?: boolean;
 }
 
-export function VoiceSelect({ value, onChange, compact = false }: VoiceSelectProps) {
+export function VoiceSelect({ value, onChange, model, compact = false }: VoiceSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [playingVoice, setPlayingVoice] = useState<string | null>(null);
   const [lastLinePerVoice, setLastLinePerVoice] = useState<Record<string, number>>({});
@@ -77,7 +119,7 @@ export function VoiceSelect({ value, onChange, compact = false }: VoiceSelectPro
 
     try {
       const ctx = getSharedAudioContext();
-      const staticUrl = `/audio/previews/${v.name.toLowerCase()}_${lineNum}.webm`;
+      const staticUrl = `/audio/previews/${v.name.toLowerCase()}_${lineNum}.webm?v=20261202v2`;
       let audioBuffer: AudioBuffer;
 
       try {
@@ -94,7 +136,8 @@ export function VoiceSelect({ value, onChange, compact = false }: VoiceSelectPro
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: lineTexts[lineNum - 1],
-            voiceName: v.name
+            voiceName: v.name,
+            model: v.gemini4LiveOnly ? 'gemini-4-live' : model,
           })
         });
         if (!fallbackRes.ok) throw new Error('Fallback failed');
@@ -150,19 +193,22 @@ export function VoiceSelect({ value, onChange, compact = false }: VoiceSelectPro
     playVoiceLine(v, nextLine);
   };
 
-  const selectedVoice = FEMALE_VOICES.find(v => v.name.toLowerCase() === (value || '').toLowerCase()) || FEMALE_VOICES[0];
+  const availableVoices = getVoicesForModel(model);
+  const selectedVoice =
+    availableVoices.find(v => v.name.toLowerCase() === (value || '').toLowerCase()) ||
+    availableVoices[0];
 
   return (
     <div ref={containerRef} className="relative w-full select-none">
       {/* Hidden standard select element for accessibility & selector targeting */}
       <select 
-        value={value} 
+        value={selectedVoice.name} 
         onChange={e => onChange(e.target.value)}
         tabIndex={-1}
         aria-hidden="true"
         className="sr-only"
       >
-        {FEMALE_VOICES.map(v => (
+        {availableVoices.map(v => (
           <option key={v.name} value={v.name}>
             {v.name} - {v.desc}
           </option>
@@ -196,23 +242,27 @@ export function VoiceSelect({ value, onChange, compact = false }: VoiceSelectPro
       {/* Dropdown Menu (matching attached screenshot image_fe6c63db.png & image2_e1bb5c2e.png) */}
       {isOpen && (
         <div className={`absolute ${compact ? 'right-0 min-w-full w-[256px]' : 'left-0 right-0'} top-full mt-1.5 z-50 bg-[#1e172a]/95 backdrop-blur-2xl border border-white/20 rounded-2xl shadow-[0_16px_50px_rgba(0,0,0,0.7)] p-1.5 max-h-[300px] overflow-y-auto flex flex-col gap-1 transition-all duration-150 animate-in fade-in slide-in-from-top-1`}>
-          {FEMALE_VOICES.map((v) => {
+          {availableVoices.map((v, idx) => {
             const isSelected = selectedVoice.name.toLowerCase() === v.name.toLowerCase();
             const isPlaying = playingVoice === v.name;
+            const showGemini4Divider = v.gemini4LiveOnly && !availableVoices[idx - 1]?.gemini4LiveOnly;
 
             return (
-              <div
-                key={v.name}
-                onClick={() => {
-                  onChange(v.name);
-                  setIsOpen(false);
-                }}
-                className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl transition-all cursor-pointer group ${
-                  isSelected
-                    ? 'bg-accent/15 border border-accent/40 shadow-sm'
-                    : 'hover:bg-white/10 border border-transparent'
-                }`}
-              >
+              <React.Fragment key={v.name}>
+                {showGemini4Divider && (
+                  <div className="my-1 border-t border-white/10" />
+                )}
+                <div
+                  onClick={() => {
+                    onChange(v.name);
+                    setIsOpen(false);
+                  }}
+                  className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl transition-all cursor-pointer group ${
+                    isSelected
+                      ? 'bg-accent/15 border border-accent/40 shadow-sm'
+                      : 'hover:bg-white/10 border border-transparent'
+                  }`}
+                >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   {/* Circular Play / Stop Button */}
                   <button
@@ -248,7 +298,8 @@ export function VoiceSelect({ value, onChange, compact = false }: VoiceSelectPro
                 {isSelected && (
                   <div className="w-1.5 h-1.5 rounded-full bg-accent shrink-0 mr-1 shadow-[0_0_6px_#a8dab5]" />
                 )}
-              </div>
+                </div>
+              </React.Fragment>
             );
           })}
         </div>

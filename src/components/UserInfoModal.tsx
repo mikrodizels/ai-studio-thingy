@@ -158,13 +158,13 @@ export function UserInfoModal({
           <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-[#ffffff10] bg-[#231e30] shrink-0">
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-white/10 text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
+              className="h-8 px-4 inline-flex items-center justify-center rounded-xl border border-white/10 text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               onClick={() => onSave(info, avatar, colors, avatarContextEnabled)}
-              className="px-5 py-2 rounded-xl text-xs font-semibold text-[#1e1a29] bg-accent hover:bg-accent/90 transition-colors cursor-pointer shadow-sm"
+              className="h-8 px-5 inline-flex items-center justify-center rounded-xl text-xs font-semibold text-[#1e1a29] bg-accent hover:bg-accent/90 transition-colors cursor-pointer shadow-sm"
             >
               Save
             </button>

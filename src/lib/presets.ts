@@ -1,6 +1,7 @@
 import appDefaults from '../data/appDefaults.json';
 import { AutopromptVariation, InitiativeMode, PersonaPreset, WallpaperEffects } from './types';
 import { PRESET_COLORS_BY_ID, DEFAULT_CUSTOM_COLORS, resolvePersonaColors } from './colors';
+import { normalizeLiveModelId, normalizeThinkingLevelForModel } from './thinking';
 
 export const DEFAULT_EMOJI_BY_ID: Record<string, string> = {
   'shy-girl': '🥺',
@@ -48,8 +49,11 @@ export function normalizeSystemPrompts(
 export const BUILT_IN_PRESETS: PersonaPreset[] = defaultPersonasRaw.map((p) => {
   const normalizedPrompts = normalizeSystemPrompts(p.systemPrompts, p.systemPrompt);
   const selectedIndex = clampSystemPromptIndex(p.selectedSystemPromptIndex);
+  const resolvedModel = normalizeLiveModelId(p.model);
   return {
     ...p,
+    model: resolvedModel,
+    thinkingLevel: normalizeThinkingLevelForModel(resolvedModel, p.thinkingLevel),
     systemPrompts: normalizedPrompts,
     selectedSystemPromptIndex: selectedIndex,
     systemPrompt: normalizedPrompts[selectedIndex],
@@ -334,7 +338,18 @@ function normalizeLoadedPersonas(list: PersonaPreset[]): { personas: PersonaPres
     p.systemPrompts = normalizeSystemPrompts(p.systemPrompts, p.systemPrompt);
     p.selectedSystemPromptIndex = clampSystemPromptIndex(p.selectedSystemPromptIndex);
     p.systemPrompt = p.systemPrompts[p.selectedSystemPromptIndex];
+    const resolvedModel = normalizeLiveModelId(p.model);
+    if (resolvedModel !== p.model) {
+      p.model = resolvedModel;
+      repaired = true;
+    }
+    const resolvedThinking = normalizeThinkingLevelForModel(resolvedModel, p.thinkingLevel);
+    if (resolvedThinking !== p.thinkingLevel) {
+      p.thinkingLevel = resolvedThinking;
+      repaired = true;
+    }
     p.isAvatarContextEnabled = Boolean(p.isAvatarContextEnabled);
+    p.isProactiveVideoEnabled = Boolean(p.isProactiveVideoEnabled);
   });
   return { personas: list, repaired };
 }
@@ -461,6 +476,10 @@ export function updatePersona(id: string, updates: Partial<PersonaPreset>): Pers
       updates.isAvatarContextEnabled !== undefined
         ? Boolean(updates.isAvatarContextEnabled)
         : Boolean(current.isAvatarContextEnabled),
+    isProactiveVideoEnabled:
+      updates.isProactiveVideoEnabled !== undefined
+        ? Boolean(updates.isProactiveVideoEnabled)
+        : Boolean(current.isProactiveVideoEnabled),
   };
 
   all[index] = updated;
@@ -494,6 +513,7 @@ export function createPersona(data: Omit<PersonaPreset, 'id' | 'isBuiltIn'>): Pe
     initiativeVariations: resolvedVariations,
     initiativeMode: normalizeInitiativeMode(data.initiativeMode, resolvedVariations),
     isAvatarContextEnabled: Boolean(data.isAvatarContextEnabled),
+    isProactiveVideoEnabled: Boolean(data.isProactiveVideoEnabled),
   };
 
   const updated = [...all, newPersona];

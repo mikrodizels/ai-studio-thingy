@@ -21,7 +21,7 @@ import {
   normalizeSystemPrompts,
 } from '../lib/presets';
 import { PersonaPreset, PersonaColorTheme, PronunciationRule, AutopromptVariation, InitiativeMode, WallpaperEffects } from '../lib/types';
-import { FEMALE_VOICES, VoiceSelect } from './VoiceSelect';
+import { VoiceSelect, normalizeVoiceForModel } from './VoiceSelect';
 import { ModelSelect } from './ModelSelect';
 import { ThinkingSelect } from './ThinkingSelect';
 import { PronunciationModal } from './PronunciationModal';
@@ -41,10 +41,11 @@ import {
   isLightSurface,
   resolvePersonaColors,
 } from '../lib/colors';
-import { X, Sparkles, Plus, Trash2, Check, Lock, Save, MessageSquare, MessageSquareOff, SlidersHorizontal, Timer, TimerOff, Volume2, VolumeX, BookmarkCheck, Loader2, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, Sparkles, Plus, Trash2, Check, Lock, Save, MessageSquare, MessageSquareOff, SlidersHorizontal, Timer, TimerOff, Volume2, VolumeX, Eye, EyeOff, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Video } from 'lucide-react';
 import {
-  LIVE_MODELS,
-  isModelWithoutThinking,
+  DEFAULT_LIVE_MODEL,
+  isGemini4LiveModel,
+  normalizeLiveModelId,
   normalizeThinkingLevelForModel,
 } from '../lib/thinking';
 
@@ -55,7 +56,8 @@ interface PersonaModelControlsProps {
   onModelChange: (model: string) => void;
   thinkingLevel: string;
   onThinkingLevelChange: (level: string) => void;
-  variant?: 'grid' | 'sidebar';
+  proactiveVideoEnabled?: boolean;
+  onProactiveVideoChange?: (enabled: boolean) => void;
 }
 
 function PersonaModelControls({
@@ -65,9 +67,10 @@ function PersonaModelControls({
   onModelChange,
   thinkingLevel,
   onThinkingLevelChange,
-  variant = 'grid',
+  proactiveVideoEnabled = false,
+  onProactiveVideoChange,
 }: PersonaModelControlsProps) {
-  const isThinkingDisabled = isModelWithoutThinking(model);
+  const isGemini4 = isGemini4LiveModel(model);
 
   const handleModelSelect = (selected: string) => {
     onModelChange(selected);
@@ -75,95 +78,73 @@ function PersonaModelControls({
     if (nextThinking !== thinkingLevel) {
       onThinkingLevelChange(nextThinking);
     }
+    const nextVoice = normalizeVoiceForModel(selected, voice);
+    if (nextVoice !== voice) {
+      onVoiceChange(nextVoice);
+    }
   };
 
-  if (variant === 'sidebar') {
-    return (
-      <div className="flex flex-col gap-1.5 min-w-0">
-        <div className="space-y-1.5">
-          <div className="h-4 flex items-center">
-            <label className="text-xs font-semibold text-text-secondary leading-4">Voice</label>
-          </div>
-          <VoiceSelect value={voice} onChange={onVoiceChange} compact />
-        </div>
-
-        <div className="space-y-1">
-          <div className="h-4 flex items-center">
-            <label className="text-xs font-semibold text-text-secondary leading-4">
-              Model &amp; Thinking Level
-            </label>
-          </div>
-          <div className="bg-[#231c30]/90 rounded-xl flex flex-col gap-0">
-            <ModelSelect value={model} onChange={handleModelSelect} compact grouped />
-            <ThinkingSelect
-              model={model}
-              value={thinkingLevel}
-              onChange={onThinkingLevelChange}
-              compact
-              grouped
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-      <div>
-        <div className="h-4 flex items-center mb-1.5">
+    <div className="flex flex-col gap-1.5 min-w-0">
+      <div className="space-y-1.5">
+        <div className="h-4 flex items-center">
           <label className="text-xs font-semibold text-text-secondary leading-4">Voice</label>
         </div>
-        <select
-          value={voice}
-          onChange={e => onVoiceChange(e.target.value)}
-          className="block w-full bg-bg-input border border-border rounded-xl px-3 py-2 text-xs font-medium text-text-primary focus:outline-none focus:border-accent cursor-pointer"
-        >
-          {FEMALE_VOICES.map(v => (
-            <option key={v.name} value={v.name} className="bg-[#2c2838]">
-              {v.name}
-            </option>
-          ))}
-        </select>
+        <VoiceSelect value={voice} model={model} onChange={onVoiceChange} compact />
       </div>
 
-      <div>
-        <div className="h-4 flex items-center mb-1.5">
-          <label className="text-xs font-semibold text-text-secondary leading-4">Model</label>
-        </div>
-        <select
-          value={model}
-          onChange={e => handleModelSelect(e.target.value)}
-          className="block w-full bg-bg-input border border-border rounded-xl px-3 py-2 text-xs font-medium text-text-primary focus:outline-none focus:border-accent cursor-pointer"
-        >
-          {LIVE_MODELS.map(m => (
-            <option key={m.id} value={m.id} className="bg-[#2c2838]">
-              {m.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <div className="h-4 flex items-center mb-1.5">
-          <label
-            className={`text-xs font-semibold leading-4 transition-colors ${
-              isThinkingDisabled
-                ? 'text-text-secondary/40 opacity-50 cursor-not-allowed'
-                : 'text-text-secondary'
-            }`}
-            title={isThinkingDisabled ? 'Disabled for this model' : undefined}
-          >
-            Thinking Level
+      <div className="space-y-1">
+        <div className="h-4 flex items-center">
+          <label className="text-xs font-semibold text-text-secondary leading-4">
+            Model &amp; Thinking Level
           </label>
         </div>
-        <ThinkingSelect
-          model={model}
-          value={thinkingLevel}
-          onChange={onThinkingLevelChange}
-          compact
-        />
+        <div className="bg-[#231c30]/90 rounded-xl flex flex-col gap-0">
+          <ModelSelect value={model} onChange={handleModelSelect} compact grouped />
+          <ThinkingSelect
+            model={model}
+            value={thinkingLevel}
+            onChange={onThinkingLevelChange}
+            compact
+            grouped
+          />
+        </div>
       </div>
+
+      {isGemini4 && onProactiveVideoChange && (
+        <div
+          className="mt-1 flex items-center justify-between gap-2"
+          title="Enables the model to choose whether to respond proactively to continuous video (such as Screen Share)."
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Video size={13} className="text-accent shrink-0" />
+            <label className="text-xs font-semibold text-text-secondary leading-4 truncate select-none">
+              Proactive video
+            </label>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={proactiveVideoEnabled}
+            onClick={() => onProactiveVideoChange(!proactiveVideoEnabled)}
+            title="Enables the model to choose whether to respond proactively to continuous video (such as Screen Share)."
+            aria-label="Toggle Proactive video"
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+              proactiveVideoEnabled
+                ? 'bg-accent/30 border-accent/60'
+                : 'bg-[#231c30]/90 border-border hover:bg-[#2b223b]'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
+                proactiveVideoEnabled
+                  ? 'translate-x-[17px] bg-accent'
+                  : 'translate-x-[2px] bg-text-secondary/70'
+              }`}
+            />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -172,7 +153,6 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
   const { 
     template,
     setTemplate,
-    systemPrompt, 
     setSystemPrompt, 
     voice, 
     setVoice, 
@@ -191,6 +171,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     setInitiativeDelaySeconds,
     setInitiativeVariations,
     setIsPersonaAvatarContextEnabled,
+    setIsProactiveVideoEnabled,
     skipContinuationPrompt,
     setSkipPrompt,
   } = useAppState();
@@ -198,14 +179,16 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
   const [presets, setPresets] = useState<PersonaPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<PersonaPreset | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [newDraftKey, setNewDraftKey] = useState(0);
 
-  // Editable fields for selected preset
+  // Unified form fields (shared by Edit Persona and Create New Persona)
   const [editName, setEditName] = useState('');
   const [editTagline, setEditTagline] = useState('');
   const [editAvatar, setEditAvatar] = useState('✨');
   const [editVoice, setEditVoice] = useState('Zephyr');
-  const [editModel, setEditModel] = useState('gemini-3.1-pro-preview');
-  const [editThinkingLevel, setEditThinkingLevel] = useState('none');
+  const [editModel, setEditModel] = useState(DEFAULT_LIVE_MODEL);
+  const [editThinkingLevel, setEditThinkingLevel] = useState('minimal');
+  const [editProactiveVideoEnabled, setEditProactiveVideoEnabled] = useState(false);
   const [editPromptVariants, setEditPromptVariants] = useState<[string, string, string]>(['', '', '']);
   const [editPromptIndex, setEditPromptIndex] = useState<number>(0);
   const editPrompt = editPromptVariants[editPromptIndex] ?? '';
@@ -225,38 +208,25 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
   const [editInitiativeVariations, setEditInitiativeVariations] = useState<AutopromptVariation[]>([]);
   const [editAvatarContextEnabled, setEditAvatarContextEnabled] = useState(false);
 
-  // Fields for brand new preset
-  const [newName, setNewName] = useState('');
-  const [newTagline, setNewTagline] = useState('');
-  const [newAvatar, setNewAvatar] = useState('');
-  const [newAvatarContextEnabled, setNewAvatarContextEnabled] = useState(false);
-  const [newVoice, setNewVoice] = useState(voice || 'Zephyr');
-  const [newModel, setNewModel] = useState(model || 'gemini-3.1-pro-preview');
-  const [newThinkingLevel, setNewThinkingLevel] = useState(thinkingLevel || 'none');
-  const [newPrompt, setNewPrompt] = useState(systemPrompt || '');
-  const [newOpeningMessageEnabled, setNewOpeningMessageEnabled] = useState(false);
-  const [newOpeningMessage, setNewOpeningMessage] = useState('');
-  const [newColors, setNewColors] = useState<PersonaColorTheme>({ ...DEFAULT_CUSTOM_COLORS });
-  const [newWallpaper, setNewWallpaper] = useState('');
-  const [newWallpaperEffects, setNewWallpaperEffects] = useState<WallpaperEffects>({
-    ...DEFAULT_WALLPAPER_EFFECTS,
-  });
-
   const [statusNotice, setStatusNotice] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [isSavingDefaults, setIsSavingDefaults] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isPronunciationModalOpen, setIsPronunciationModalOpen] = useState(false);
   const [isAutopromptModalOpen, setIsAutopromptModalOpen] = useState(false);
   const [isSkipPromptModalOpen, setIsSkipPromptModalOpen] = useState(false);
-  const [colorModalTarget, setColorModalTarget] = useState<'edit' | 'new' | null>(null);
-  const [wallpaperModalTarget, setWallpaperModalTarget] = useState<'edit' | 'new' | null>(null);
-  const [pendingCropWallpaper, setPendingCropWallpaper] = useState<{ src: string; target: 'edit' | 'new' } | null>(null);
+  const [isColorModalOpen, setIsColorModalOpen] = useState(false);
+  const [isWallpaperEffectsModalOpen, setIsWallpaperEffectsModalOpen] = useState(false);
+  const [pendingCropWallpaper, setPendingCropWallpaper] = useState<string | null>(null);
 
   const wallpaperFileInputRef = useRef<HTMLInputElement | null>(null);
-  const wallpaperTargetModeRef = useRef<'edit' | 'new'>('edit');
   const selectedPresetIdRef = useRef<string | null>(null);
+  const isCreatingNewRef = useRef<boolean>(false);
   const skipNextFormSyncRef = useRef<boolean>(false);
   const statusTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    isCreatingNewRef.current = isCreatingNew;
+  }, [isCreatingNew]);
 
   const showFeedback = (text: string, tone: 'success' | 'error' = 'success') => {
     setStatusNotice({ text, tone });
@@ -271,14 +241,13 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     return () => {
-      if (pendingCropWallpaper?.src.startsWith('blob:')) {
-        URL.revokeObjectURL(pendingCropWallpaper.src);
+      if (pendingCropWallpaper?.startsWith('blob:')) {
+        URL.revokeObjectURL(pendingCropWallpaper);
       }
     };
   }, [pendingCropWallpaper]);
 
-  const openWallpaperFilePicker = (target: 'edit' | 'new') => {
-    wallpaperTargetModeRef.current = target;
+  const openWallpaperFilePicker = () => {
     if (wallpaperFileInputRef.current) {
       wallpaperFileInputRef.current.value = '';
       wallpaperFileInputRef.current.click();
@@ -289,12 +258,12 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      showFeedback('Please select a valid image file.');
+      showFeedback('Please select a valid image file.', 'error');
       return;
     }
 
     const objectUrl = URL.createObjectURL(file);
-    setPendingCropWallpaper({ src: objectUrl, target: wallpaperTargetModeRef.current });
+    setPendingCropWallpaper(objectUrl);
   };
 
   const handleCloseWallpaperCropModal = () => {
@@ -310,7 +279,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     if (isClearing) {
       setEditWallpaperEffects({ ...DEFAULT_WALLPAPER_EFFECTS });
     }
-    if (!selectedPreset) return;
+    if (isCreatingNew || !selectedPreset) return;
     skipNextFormSyncRef.current = true;
     const updated = updatePersona(selectedPreset.id, {
       wallpaper: nextWallpaper,
@@ -325,7 +294,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
   const handleEditWallpaperEffectsChange = (nextEffects: WallpaperEffects) => {
     const normalized = normalizeWallpaperEffects(nextEffects);
     setEditWallpaperEffects(normalized);
-    if (!selectedPreset) return;
+    if (isCreatingNew || !selectedPreset) return;
     skipNextFormSyncRef.current = true;
     const updated = updatePersona(selectedPreset.id, { wallpaperEffects: normalized });
     if (updated) {
@@ -335,18 +304,15 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
   };
 
   const handleApplyCroppedWallpaper = (croppedDataUrl: string) => {
-    const target = pendingCropWallpaper?.target || wallpaperTargetModeRef.current;
-    if (target === 'edit') {
-      handleEditWallpaperChange(croppedDataUrl);
+    handleEditWallpaperChange(croppedDataUrl);
+    if (!isCreatingNew) {
       showFeedback('Updated persona wallpaper!');
-    } else {
-      setNewWallpaper(croppedDataUrl);
     }
     setPendingCropWallpaper(null);
   };
 
   const syncFormWithPreset = (p: PersonaPreset) => {
-    const resolvedModel = p.model || 'gemini-3.1-pro-preview';
+    const resolvedModel = normalizeLiveModelId(p.model);
     const resolvedThinking = normalizeThinkingLevelForModel(resolvedModel, p.thinkingLevel);
     const resolvedAvatar = p.avatar || '✨';
     selectedPresetIdRef.current = p.id;
@@ -354,9 +320,10 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     setEditName(p.name);
     setEditTagline(p.tagline || '');
     setEditAvatar(resolvedAvatar);
-    setEditVoice(p.voice || 'Zephyr');
+    setEditVoice(normalizeVoiceForModel(resolvedModel, p.voice));
     setEditModel(resolvedModel);
     setEditThinkingLevel(resolvedThinking);
+    setEditProactiveVideoEnabled(Boolean(p.isProactiveVideoEnabled));
     const resolvedPrompts = normalizeSystemPrompts(p.systemPrompts, p.systemPrompt);
     const resolvedPromptIndex = clampSystemPromptIndex(p.selectedSystemPromptIndex);
     resolvedPrompts[resolvedPromptIndex] = p.systemPrompt ?? resolvedPrompts[resolvedPromptIndex];
@@ -381,7 +348,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
 
   const handleEditColorsChange = (nextColors: PersonaColorTheme) => {
     setEditColors(nextColors);
-    if (!selectedPreset) return;
+    if (isCreatingNew || !selectedPreset) return;
     skipNextFormSyncRef.current = true;
     const updated = updatePersona(selectedPreset.id, { colors: nextColors });
     if (updated) {
@@ -402,7 +369,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     const clamped = clampSystemPromptIndex(targetIndex);
     if (clamped === editPromptIndex) return;
     setEditPromptIndex(clamped);
-    if (!selectedPreset) return;
+    if (isCreatingNew || !selectedPreset) return;
     skipNextFormSyncRef.current = true;
     const updated = updatePersona(selectedPreset.id, { selectedSystemPromptIndex: clamped });
     if (updated) {
@@ -438,7 +405,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     loadAllPresets();
 
     const handleStorageChange = () => {
-      const shouldPreserve = skipNextFormSyncRef.current;
+      const shouldPreserve = skipNextFormSyncRef.current || isCreatingNewRef.current;
       skipNextFormSyncRef.current = false;
       loadAllPresets(undefined, shouldPreserve);
     };
@@ -451,7 +418,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
   const applyPersonaToAppState = (persona: PersonaPreset) => {
     setTemplate(persona.id);
     setSystemPrompt(persona.systemPrompt);
-    setVoice(persona.voice);
+    setVoice(normalizeVoiceForModel(persona.model, persona.voice));
     setModel(persona.model);
     setThinkingLevel(normalizeThinkingLevelForModel(persona.model, persona.thinkingLevel));
     setIsOpeningMessageEnabled(persona.isOpeningMessageEnabled ?? false);
@@ -466,6 +433,55 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     setIsPersonaAvatarContextEnabled(
       Boolean(persona.isAvatarContextEnabled) && isImageAvatar(persona.avatar)
     );
+    setIsProactiveVideoEnabled(Boolean(persona.isProactiveVideoEnabled));
+  };
+
+  const startCreatingNewPersona = () => {
+    const initialModel = normalizeLiveModelId(model);
+    setIsCreatingNew(true);
+    setNewDraftKey(prev => prev + 1);
+    setShowDeleteConfirm(false);
+    setIsPronunciationModalOpen(false);
+    setIsAutopromptModalOpen(false);
+    setIsColorModalOpen(false);
+    setIsWallpaperEffectsModalOpen(false);
+    setPendingCropWallpaper(null);
+
+    setEditName('');
+    setEditTagline('');
+    setEditAvatar('');
+    setEditAvatarContextEnabled(false);
+    setEditVoice(normalizeVoiceForModel(initialModel, voice));
+    setEditModel(initialModel);
+    setEditThinkingLevel(normalizeThinkingLevelForModel(initialModel, thinkingLevel));
+    setEditProactiveVideoEnabled(false);
+    setEditPromptVariants(['', '', '']);
+    setEditPromptIndex(0);
+    setEditOpeningMessageEnabled(false);
+    setEditOpeningMessage('');
+    setEditPronunciations([]);
+    setEditColors({ ...DEFAULT_CUSTOM_COLORS });
+    setEditWallpaper('');
+    setEditWallpaperEffects({ ...DEFAULT_WALLPAPER_EFFECTS });
+    setEditInitiativeEnabled(false);
+    setEditCountdownVoicesEnabled(false);
+    setEditInitiativeMode('automatic');
+    setEditInitiativeDelay(5);
+    setEditInitiativeDelayInput('5');
+    setEditInitiativeVariations([]);
+  };
+
+  const cancelCreatingNewPersona = () => {
+    setIsCreatingNew(false);
+    setShowDeleteConfirm(false);
+    setIsPronunciationModalOpen(false);
+    setIsAutopromptModalOpen(false);
+    setIsColorModalOpen(false);
+    setIsWallpaperEffectsModalOpen(false);
+    setPendingCropWallpaper(null);
+    if (selectedPreset) {
+      syncFormWithPreset(selectedPreset);
+    }
   };
 
   const handleSelectPreset = (p: PersonaPreset) => {
@@ -473,30 +489,25 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     setShowDeleteConfirm(false);
     setIsPronunciationModalOpen(false);
     setIsAutopromptModalOpen(false);
-    setColorModalTarget(null);
-    setWallpaperModalTarget(null);
+    setIsColorModalOpen(false);
+    setIsWallpaperEffectsModalOpen(false);
+    setPendingCropWallpaper(null);
     syncFormWithPreset(p);
     applyPersonaToAppState(p);
   };
 
-  const handleSaveSelectedEdits = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!selectedPreset) return;
-
-    const trimmedName = editName.trim().slice(0, MAX_PERSONA_NAME_LENGTH);
-    if (!isNameProtected(selectedPreset.id) && !trimmedName) return;
-
+  const buildFormPersonaPayload = (resolvedName: string, resolvedTagline: string): Omit<PersonaPreset, 'id' | 'isBuiltIn'> => {
     const clampedDelay = clampInitiativeDelay(editInitiativeDelay);
     const cleanedVariations = normalizeInitiativeVariations(editInitiativeVariations).map(v => ({ ...v }));
-
-    const updated = updatePersona(selectedPreset.id, {
-      name: isNameProtected(selectedPreset.id) ? selectedPreset.name : trimmedName,
-      tagline: editTagline.trim(),
+    return {
+      name: resolvedName,
+      tagline: resolvedTagline,
       avatar: sanitizeAvatarValue(editAvatar),
       isAvatarContextEnabled: editAvatarContextEnabled && isImageAvatar(editAvatar),
-      voice: editVoice,
+      voice: normalizeVoiceForModel(editModel, editVoice),
       model: editModel,
       thinkingLevel: normalizeThinkingLevelForModel(editModel, editThinkingLevel),
+      isProactiveVideoEnabled: editProactiveVideoEnabled,
       systemPrompts: editPromptVariants,
       selectedSystemPromptIndex: editPromptIndex,
       systemPrompt: editPrompt,
@@ -511,7 +522,18 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
       initiativeMode: normalizeInitiativeMode(editInitiativeMode, cleanedVariations),
       initiativeDelaySeconds: clampedDelay,
       initiativeVariations: cleanedVariations,
-    });
+    };
+  };
+
+  const handleSaveSelectedEdits = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedPreset) return;
+
+    const trimmedName = editName.trim().slice(0, MAX_PERSONA_NAME_LENGTH);
+    if (!isNameProtected(selectedPreset.id) && !trimmedName) return;
+
+    const resolvedName = isNameProtected(selectedPreset.id) ? selectedPreset.name : trimmedName;
+    const updated = updatePersona(selectedPreset.id, buildFormPersonaPayload(resolvedName, editTagline.trim()));
 
     if (updated) {
       // If the edited persona is the currently active agent, synchronize app state in real time!
@@ -524,42 +546,16 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const handleCreateNewPersona = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedName = newName.trim().slice(0, MAX_PERSONA_NAME_LENGTH);
+  const handleCreateNewPersona = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmedName = editName.trim().slice(0, MAX_PERSONA_NAME_LENGTH);
     if (!trimmedName) return;
 
-    const saved = createPersona({
-      name: trimmedName,
-      tagline: newTagline.trim() || 'Custom character persona',
-      avatar: sanitizeAvatarValue(newAvatar),
-      isAvatarContextEnabled: newAvatarContextEnabled && isImageAvatar(newAvatar),
-      voice: newVoice,
-      model: newModel,
-      thinkingLevel: normalizeThinkingLevelForModel(newModel, newThinkingLevel),
-      isOpeningMessageEnabled: newOpeningMessageEnabled,
-      openingMessage: newOpeningMessage,
-      systemPrompt: newPrompt.trim() || systemPrompt,
-      colors: newColors,
-      wallpaper: newWallpaper,
-      wallpaperEffects: normalizeWallpaperEffects(newWallpaperEffects),
-      isInitiativeEnabled: false,
-      isCountdownVoicesEnabled: false,
-      initiativeMode: 'automatic',
-      initiativeDelaySeconds: 5,
-      initiativeVariations: [],
-    });
+    const saved = createPersona(
+      buildFormPersonaPayload(trimmedName, editTagline.trim() || 'Custom character persona')
+    );
 
     setIsCreatingNew(false);
-    setNewName('');
-    setNewTagline('');
-    setNewAvatar('');
-    setNewAvatarContextEnabled(false);
-    setNewOpeningMessageEnabled(false);
-    setNewOpeningMessage('');
-    setNewColors({ ...DEFAULT_CUSTOM_COLORS });
-    setNewWallpaper('');
-    setNewWallpaperEffects({ ...DEFAULT_WALLPAPER_EFFECTS });
     loadAllPresets(saved.id);
     applyPersonaToAppState(saved);
     showFeedback(`Created persona "${saved.name}"!`);
@@ -586,7 +582,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
 
   const hasUnsavedChanges = selectedPreset
     ? (() => {
-        const baseModel = selectedPreset.model || 'gemini-3.1-pro-preview';
+        const baseModel = normalizeLiveModelId(selectedPreset.model);
         const baseThinking = normalizeThinkingLevelForModel(baseModel, selectedPreset.thinkingLevel);
         const currentThinking = normalizeThinkingLevelForModel(editModel, editThinkingLevel);
 
@@ -630,9 +626,10 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
           (!isSelectedProtected && editName !== selectedPreset.name) ||
           editTagline !== (selectedPreset.tagline || '') ||
           sanitizeAvatarValue(editAvatar) !== sanitizeAvatarValue(selectedPreset.avatar) ||
-          editVoice !== (selectedPreset.voice || 'Zephyr') ||
+          editVoice !== normalizeVoiceForModel(baseModel, selectedPreset.voice) ||
           editModel !== baseModel ||
           currentThinking !== baseThinking ||
+          editProactiveVideoEnabled !== Boolean(selectedPreset.isProactiveVideoEnabled) ||
           promptsChanged ||
           editOpeningMessageEnabled !== (selectedPreset.isOpeningMessageEnabled ?? false) ||
           editOpeningMessage !== (selectedPreset.openingMessage ?? '') ||
@@ -666,14 +663,21 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
       setEditInitiativeMode('automatic');
     }
   };
+  const stepEditInitiativeDelay = (delta: number) => {
+    const parsed = parseInt(editInitiativeDelayInput, 10);
+    const current = Number.isNaN(parsed) ? editInitiativeDelay : parsed;
+    const next = clampInitiativeDelay(current + delta);
+    setEditInitiativeDelay(next);
+    setEditInitiativeDelayInput(String(next));
+  };
   const libraryManageButton = (
     <button
       type="button"
       onClick={() => setIsAutopromptModalOpen(true)}
-      className="w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 bg-accent/20 border-accent/40 text-accent hover:bg-accent/30"
+      className="w-24 h-8 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 bg-accent/20 border-accent/40 text-accent hover:bg-accent/30"
       title="Open Autoprompt Variation Library"
     >
-      <BookLibraryIcon size={13} className="shrink-0" />
+      <BookLibraryIcon size={14} className="shrink-0 -translate-y-[0.5px]" />
       <span className="leading-none">Manage</span>
     </button>
   );
@@ -687,31 +691,11 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
       if (!isCreatingNew && selectedPreset && canSaveEdits) {
         const trimmedName = editName.trim().slice(0, MAX_PERSONA_NAME_LENGTH);
         if (isNameProtected(selectedPreset.id) || trimmedName) {
-          const clampedDelay = clampInitiativeDelay(editInitiativeDelay);
-          const cleanedVariations = normalizeInitiativeVariations(editInitiativeVariations).map(v => ({ ...v }));
-          const savedCurrent = updatePersona(selectedPreset.id, {
-            name: isNameProtected(selectedPreset.id) ? selectedPreset.name : trimmedName,
-            tagline: editTagline.trim(),
-            avatar: sanitizeAvatarValue(editAvatar),
-            isAvatarContextEnabled: editAvatarContextEnabled && isImageAvatar(editAvatar),
-            voice: editVoice,
-            model: editModel,
-            thinkingLevel: normalizeThinkingLevelForModel(editModel, editThinkingLevel),
-            systemPrompts: editPromptVariants,
-            selectedSystemPromptIndex: editPromptIndex,
-            systemPrompt: editPrompt,
-            isOpeningMessageEnabled: editOpeningMessageEnabled,
-            openingMessage: editOpeningMessage,
-            pronunciations: editPronunciations.map(r => ({ ...r })),
-            colors: editColors,
-            wallpaper: editWallpaper,
-            wallpaperEffects: normalizeWallpaperEffects(editWallpaperEffects),
-            isInitiativeEnabled: editInitiativeEnabled,
-            isCountdownVoicesEnabled: editCountdownVoicesEnabled,
-            initiativeMode: normalizeInitiativeMode(editInitiativeMode, cleanedVariations),
-            initiativeDelaySeconds: clampedDelay,
-            initiativeVariations: cleanedVariations,
-          });
+          const resolvedName = isNameProtected(selectedPreset.id) ? selectedPreset.name : trimmedName;
+          const savedCurrent = updatePersona(
+            selectedPreset.id,
+            buildFormPersonaPayload(resolvedName, editTagline.trim())
+          );
           if (savedCurrent && template === savedCurrent.id) {
             applyPersonaToAppState(savedCurrent);
           }
@@ -754,7 +738,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
         },
         skipPrompt: skipPromptPayload,
         voiceCommands: voiceCommandsPayload,
-        bannedSpeech: appStore.bannedSpeech,
+        replyBlacklist: appStore.replyBlacklist,
         tools: appStore.tools,
       };
 
@@ -833,7 +817,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 z-50">
-      <div className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-[1380px] max-w-[calc(100vw-2rem)] h-[774px] max-h-[calc(100vh-2rem)] flex flex-col md:flex-row shadow-2xl overflow-hidden">
+      <div className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-[1346px] max-w-[calc(100vw-2rem)] h-[740px] max-h-[calc(100vh-2rem)] flex flex-col md:flex-row shadow-2xl overflow-hidden">
         {/* Left Column: Header + Personas List */}
         <div className="w-full md:w-80 shrink-0 border-b md:border-b-0 md:border-r border-[#ffffff10] flex flex-col bg-[#201a2c] overflow-hidden">
           {/* Header (matched to left column width) */}
@@ -847,14 +831,9 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
               onClick={handleSaveAsDefaults}
               disabled={isSavingDefaults}
               title="Integrate all current local personas, images, user profile (name, info & avatar), colors, prompts & settings as built-in app defaults"
-              className="h-[30px] px-2.5 bg-accent/15 hover:bg-accent/25 border border-accent/35 text-accent rounded-xl text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-wait"
+              className="w-24 h-8 mr-[6px] px-2 bg-accent/15 hover:bg-accent/25 border border-accent/35 text-accent rounded-xl text-xs font-semibold flex items-center justify-center cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-wait"
             >
-              {isSavingDefaults ? (
-                <Loader2 size={13} className="animate-spin shrink-0" />
-              ) : (
-                <BookmarkCheck size={13} className="shrink-0" />
-              )}
-              <span>{isSavingDefaults ? 'Saving...' : 'Set Defaults'}</span>
+              <span className="leading-none">{isSavingDefaults ? 'Saving...' : 'Set Defaults'}</span>
             </button>
           </div>
 
@@ -879,25 +858,10 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  const initialModel = model || 'gemini-3.1-pro-preview';
-                  setIsCreatingNew(true);
-                  setShowDeleteConfirm(false);
-                  setIsPronunciationModalOpen(false);
-                  setNewVoice(voice || 'Zephyr');
-                  setNewModel(initialModel);
-                  setNewThinkingLevel(normalizeThinkingLevelForModel(initialModel, thinkingLevel));
-                  setNewPrompt(systemPrompt || '');
-                  setNewOpeningMessageEnabled(false);
-                  setNewOpeningMessage('');
-                  setNewAvatarContextEnabled(false);
-                  setNewColors({ ...DEFAULT_CUSTOM_COLORS });
-                  setNewWallpaper('');
-                  setNewWallpaperEffects({ ...DEFAULT_WALLPAPER_EFFECTS });
-                }}
-                className="w-24 h-[30px] px-2 bg-accent/20 border border-accent/40 text-accent hover:bg-accent/30 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                onClick={startCreatingNewPersona}
+                className="w-24 h-8 px-2 bg-accent/20 border border-accent/40 text-accent hover:bg-accent/30 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                <Plus size={13} className="shrink-0" />
+                <Plus size={14} className="shrink-0 -translate-y-[0.5px]" />
                 <span className="leading-none">New</span>
               </button>
             </div>
@@ -979,229 +943,19 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
           </button>
 
           <div className="flex-1 overflow-y-auto pt-5 pl-6 pr-16 pb-6">
-          <div className={`w-full ${isCreatingNew ? 'max-w-[718px]' : 'max-w-[946px]'}`}>
-            {isCreatingNew ? (
-              <form onSubmit={handleCreateNewPersona} className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                    <Plus size={16} className="text-accent" /> Create New Persona
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatingNew(false)}
-                    className="text-xs text-text-secondary hover:text-text-primary cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-
-                <div className="space-y-4 pt-1">
-                  {/* Square Avatar on left, Name on top right, Description below Name */}
-                  <div className="flex gap-4 items-stretch">
-                    <AvatarUploadField
-                      value={newAvatar}
-                      onChange={(nextAvatar) => {
-                        setNewAvatar(nextAvatar);
-                        if (!isImageAvatar(nextAvatar)) {
-                          setNewAvatarContextEnabled(false);
-                        }
-                      }}
-                      alt={`${newName || 'New persona'} avatar`}
-                      headerMode="label-and-upload"
-                      onInvalidFile={(msg) => showFeedback(msg, 'error')}
-                    />
-
-                    <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
-                      <div>
-                        <div className="flex items-center justify-between h-4 mb-1.5">
-                          <div className="flex items-center gap-1 leading-4">
-                            <label className="text-xs font-semibold text-text-secondary uppercase tracking-wider leading-4">Persona Name</label>
-                            <span className="w-[11px] h-[11px] inline-block shrink-0" aria-hidden="true" />
-                            <button
-                              type="button"
-                              onClick={() => setColorModalTarget('new')}
-                              className="ml-1 text-xs font-semibold text-accent hover:text-accent/80 hover:underline leading-4 cursor-pointer whitespace-nowrap transition-colors"
-                              title="Customize persona colors"
-                            >
-                              Colors
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                newWallpaper.trim()
-                                  ? setWallpaperModalTarget('new')
-                                  : openWallpaperFilePicker('new')
-                              }
-                              className="ml-2 text-xs font-semibold text-accent hover:text-accent/80 hover:underline leading-4 cursor-pointer whitespace-nowrap transition-colors"
-                              title={
-                                newWallpaper.trim()
-                                  ? 'Adjust wallpaper effects or replace image'
-                                  : 'Upload custom wallpaper image (1920 × 870)'
-                              }
-                            >
-                              Wallpaper
-                            </button>
-                            {newWallpaper && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNewWallpaper('');
-                                  setNewWallpaperEffects({ ...DEFAULT_WALLPAPER_EFFECTS });
-                                }}
-                                className="text-text-secondary hover:text-red-400 leading-4 cursor-pointer transition-colors"
-                                title="Remove uploaded wallpaper"
-                                aria-label="Remove uploaded wallpaper"
-                              >
-                                <X size={11} strokeWidth={2.5} />
-                              </button>
-                            )}
-                          </div>
-                          <span className="text-[10px] text-text-secondary font-mono">
-                            {newName.length}/{MAX_PERSONA_NAME_LENGTH}
-                          </span>
-                        </div>
-                        <input
-                          type="text"
-                          required
-                          maxLength={MAX_PERSONA_NAME_LENGTH}
-                          value={newName}
-                          onChange={e => setNewName(e.target.value.slice(0, MAX_PERSONA_NAME_LENGTH))}
-                          placeholder="e.g. Sarcastic Cyberpunk Hacker"
-                          style={{ color: newColors.nameColor }}
-                          className="w-full bg-bg-input border border-border rounded-xl px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-accent"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-semibold text-text-secondary block mb-1.5 uppercase tracking-wider">Description / Tagline</label>
-                        <input
-                          type="text"
-                          value={newTagline}
-                          onChange={e => setNewTagline(e.target.value)}
-                          placeholder="e.g. 22-year-old sassy valley-girl bully"
-                          style={{ color: newColors.textColor }}
-                          className="w-full bg-bg-input border border-border rounded-xl px-3.5 py-2 text-xs font-medium focus:outline-none focus:border-accent"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-text-secondary block mb-1.5 uppercase tracking-wider">System Prompt Instructions</label>
-                    <textarea
-                      rows={5}
-                      value={newPrompt}
-                      onChange={e => setNewPrompt(e.target.value)}
-                      placeholder="Write the persona's personality, speaking style, traits, and background..."
-                      className="w-full bg-bg-input border border-border rounded-xl p-3 text-xs text-text-primary leading-relaxed focus:outline-none focus:border-accent font-sans"
-                    />
-                  </div>
-
-                  {/* Persona Opening Message */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-text-secondary block uppercase tracking-wider">
-                        Persona Opening Message
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setNewOpeningMessageEnabled(prev => !prev)}
-                        className={`w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
-                          newOpeningMessageEnabled 
-                            ? 'border-accent/40 bg-accent/20 text-accent shadow-xs' 
-                            : 'border-white/10 bg-white/5 text-text-secondary hover:text-text-primary'
-                        }`}
-                        title={newOpeningMessageEnabled ? "Opening message enabled (Click to turn off)" : "Opening message disabled (Click to turn on)"}
-                      >
-                        {newOpeningMessageEnabled ? <MessageSquare size={13} className="shrink-0" /> : <MessageSquareOff size={13} className="shrink-0" />}
-                        <span className="leading-none">{newOpeningMessageEnabled ? 'On' : 'Off'}</span>
-                      </button>
-                    </div>
-                    <textarea
-                      rows={3}
-                      value={newOpeningMessage}
-                      onChange={e => setNewOpeningMessage(e.target.value)}
-                      placeholder="Leave empty for an improvised greeting, or enter custom text to speak verbatim..."
-                      className="w-full bg-bg-input border border-border rounded-xl p-3 text-xs text-text-primary leading-relaxed focus:outline-none focus:border-accent font-sans"
-                    />
-                  </div>
-
-                  <PersonaModelControls
-                    voice={newVoice}
-                    onVoiceChange={setNewVoice}
-                    model={newModel}
-                    onModelChange={setNewModel}
-                    thinkingLevel={newThinkingLevel}
-                    onThinkingLevelChange={setNewThinkingLevel}
-                  />
-
-                  <div className="flex items-center justify-between gap-3 pt-1">
-                    <div>
-                      <label className="text-xs font-semibold text-text-secondary block leading-4 uppercase tracking-wider">
-                        Avatar Context
-                      </label>
-                      <p className="text-[11px] text-text-secondary/75 mt-0.5">
-                        {isImageAvatar(newAvatar)
-                          ? 'Send the 480×480 portrait so the persona embodies how she looks'
-                          : 'Upload an image avatar to enable visual persona awareness'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!isImageAvatar(newAvatar)}
-                      onClick={() => setNewAvatarContextEnabled(prev => !prev)}
-                      className={`w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border whitespace-nowrap shrink-0 ${
-                        !isImageAvatar(newAvatar)
-                          ? 'border-white/10 bg-white/5 text-text-secondary/40 cursor-not-allowed opacity-50'
-                          : newAvatarContextEnabled
-                            ? 'border-accent/40 bg-accent/20 text-accent shadow-xs cursor-pointer'
-                            : 'border-white/10 bg-white/5 text-text-secondary hover:text-text-primary cursor-pointer'
-                      }`}
-                      title={
-                        !isImageAvatar(newAvatar)
-                          ? 'Upload an image avatar first'
-                          : newAvatarContextEnabled
-                            ? 'Persona avatar image included in AI context (Click to turn off)'
-                            : 'Persona avatar image excluded from AI context (Click to turn on)'
-                      }
-                    >
-                      {newAvatarContextEnabled && isImageAvatar(newAvatar) ? (
-                        <Eye size={13} className="shrink-0" />
-                      ) : (
-                        <EyeOff size={13} className="shrink-0" />
-                      )}
-                      <span className="leading-none">
-                        {newAvatarContextEnabled && isImageAvatar(newAvatar) ? 'On' : 'Off'}
-                      </span>
-                    </button>
-                  </div>
-
-                  <div className="flex gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsCreatingNew(false)}
-                      className="px-4 py-2.5 rounded-xl border border-white/10 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-white/5 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="flex-1 py-2.5 rounded-xl bg-accent text-[#1e1a29] text-xs font-semibold hover:bg-accent/90 cursor-pointer shadow-md transition-opacity"
-                    >
-                      Save Persona Preset
-                    </button>
-                  </div>
-                </div>
-              </form>
-            ) : selectedPreset ? (
+          <div className="w-full max-w-[946px]">
+            {(isCreatingNew || selectedPreset) ? (() => {
+              const isNameLocked = !isCreatingNew && isSelectedProtected;
+              const canSubmitForm = isCreatingNew ? editName.trim().length > 0 : canSaveEdits;
+              return (
               <form
-                onSubmit={handleSaveSelectedEdits}
+                onSubmit={isCreatingNew ? handleCreateNewPersona : handleSaveSelectedEdits}
                 className="grid grid-cols-1 md:grid-cols-[minmax(0,718px)_calc(6rem*1920/870)] gap-x-4 gap-y-1.5"
               >
-                {/* Square Avatar on left, Full Name (half-width) + Delete/Save on top right, Description below */}
+                {/* Square Avatar on left, Full Name + Theme Colors + Avatar Context + Action Buttons on top right, Description below */}
                 <div className="md:col-start-1 md:row-start-1 flex gap-4 items-stretch">
                   <AvatarUploadField
-                    resetKey={selectedPreset.id}
+                    resetKey={isCreatingNew ? `new-${newDraftKey}` : selectedPreset?.id}
                     value={editAvatar}
                     onChange={(nextAvatar) => {
                       setEditAvatar(nextAvatar);
@@ -1209,7 +963,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                         setEditAvatarContextEnabled(false);
                       }
                     }}
-                    alt={`${editName || 'Persona'} avatar`}
+                    alt={`${editName || (isCreatingNew ? 'New persona' : 'Persona')} avatar`}
                     headerMode="edit-link"
                     onInvalidFile={(msg) => showFeedback(msg, 'error')}
                   />
@@ -1223,11 +977,11 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                               <label className="text-xs font-semibold text-text-secondary leading-4">
                                 Full Name
                               </label>
-                              {isSelectedProtected && (
+                              {isNameLocked && (
                                 <Lock size={11} className="text-text-secondary/70 shrink-0" />
                               )}
                             </div>
-                            {!isSelectedProtected && (
+                            {!isNameLocked && (
                               <span className="text-[10px] text-text-secondary font-mono leading-none">
                                 {editName.length}/{MAX_PERSONA_NAME_LENGTH}
                               </span>
@@ -1236,17 +990,17 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                           <input
                             type="text"
                             value={editName}
-                            disabled={isSelectedProtected}
+                            disabled={isNameLocked}
                             maxLength={MAX_PERSONA_NAME_LENGTH}
                             onChange={e => setEditName(e.target.value.slice(0, MAX_PERSONA_NAME_LENGTH))}
                             style={{ color: editColors.nameColor }}
                             className={`block w-full border rounded-xl px-3.5 py-2 text-xs font-medium focus:outline-none ${
-                              isSelectedProtected 
-                                ? 'bg-bg-input/40 border-white/5 cursor-not-allowed' 
+                              isNameLocked
+                                ? 'bg-bg-input/40 border-white/5 cursor-not-allowed'
                                 : 'bg-bg-input border-border focus:border-accent'
                             }`}
                             placeholder="Persona Name"
-                            title={isSelectedProtected ? "Core built-in name cannot be renamed" : "Persona Name"}
+                            title={isNameLocked ? "Core built-in name cannot be renamed" : "Persona Name"}
                           />
                         </div>
 
@@ -1258,7 +1012,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                           </div>
                           <button
                             type="button"
-                            onClick={() => setColorModalTarget('edit')}
+                            onClick={() => setIsColorModalOpen(true)}
                             className="w-24 h-[34px] rounded-xl border border-border hover:border-accent/60 overflow-hidden grid grid-cols-3 p-0 transition-colors shrink-0 cursor-pointer"
                             title="Customize persona colors"
                             aria-label="Customize persona theme colors"
@@ -1316,7 +1070,17 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {!isSelectedProtected && (
+                        {isCreatingNew ? (
+                          <button
+                            type="button"
+                            onClick={cancelCreatingNewPersona}
+                            className="w-24 h-[34px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border border-white/10 bg-white/5 text-text-secondary hover:text-text-primary hover:bg-white/10 cursor-pointer"
+                            title="Cancel creating new persona"
+                          >
+                            <X size={13} className="shrink-0" />
+                            <span className="leading-none">Cancel</span>
+                          </button>
+                        ) : !isSelectedProtected ? (
                           <button
                             type="button"
                             onClick={() => setShowDeleteConfirm(true)}
@@ -1326,17 +1090,26 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                             <Trash2 size={13} className="shrink-0" />
                             <span className="leading-none">Delete</span>
                           </button>
+                        ) : (
+                          <div className="w-24 h-[34px] shrink-0" aria-hidden="true" />
                         )}
                         <button
-                          type="button"
-                          onClick={() => handleSaveSelectedEdits()}
-                          disabled={!canSaveEdits}
+                          type="submit"
+                          disabled={!canSubmitForm}
                           className={`w-24 h-[34px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                            canSaveEdits
+                            canSubmitForm
                               ? 'bg-accent/20 border border-accent/40 text-accent hover:bg-accent/30 cursor-pointer'
                               : 'bg-white/5 border border-white/10 text-text-secondary/40 cursor-not-allowed opacity-50'
                           }`}
-                          title={canSaveEdits ? "Save changes to this persona" : "No unsaved changes"}
+                          title={
+                            isCreatingNew
+                              ? editName.trim()
+                                ? 'Create and save new persona'
+                                : 'Enter a persona name to save'
+                              : canSaveEdits
+                                ? 'Save changes to this persona'
+                                : 'No unsaved changes'
+                          }
                         >
                           <Save size={13} className="shrink-0" />
                           <span className="leading-none">Save</span>
@@ -1368,8 +1141,8 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                       type="button"
                       onClick={() =>
                         editWallpaper.trim()
-                          ? setWallpaperModalTarget('edit')
-                          : openWallpaperFilePicker('edit')
+                          ? setIsWallpaperEffectsModalOpen(true)
+                          : openWallpaperFilePicker()
                       }
                       className="text-xs font-semibold text-accent hover:text-accent/80 hover:underline leading-4 cursor-pointer whitespace-nowrap transition-colors"
                       title={
@@ -1383,7 +1156,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                   </div>
                   <div
                     onClick={() => {
-                      if (editWallpaper.trim()) setWallpaperModalTarget('edit');
+                      if (editWallpaper.trim()) setIsWallpaperEffectsModalOpen(true);
                     }}
                     className={`relative h-24 bg-bg-input border border-border rounded-2xl overflow-hidden shrink-0 ${
                       editWallpaper.trim() ? 'cursor-pointer' : ''
@@ -1426,7 +1199,8 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                     onModelChange={setEditModel}
                     thinkingLevel={editThinkingLevel}
                     onThinkingLevelChange={setEditThinkingLevel}
-                    variant="sidebar"
+                    proactiveVideoEnabled={editProactiveVideoEnabled}
+                    onProactiveVideoChange={setEditProactiveVideoEnabled}
                   />
 
                   <div className="mt-2.5 h-[34px] flex items-center justify-between gap-2">
@@ -1457,7 +1231,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       onClick={() => setIsPronunciationModalOpen(true)}
-                      className="w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 bg-accent/20 border-accent/40 text-accent hover:bg-accent/30"
+                      className="w-24 h-8 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 bg-accent/20 border-accent/40 text-accent hover:bg-accent/30"
                       title={
                         editPronunciations.length > 0
                           ? 'Manage pronunciation overrides'
@@ -1466,12 +1240,12 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                     >
                       {editPronunciations.length > 0 ? (
                         <>
-                          <SlidersHorizontal size={13} className="shrink-0" />
+                          <SlidersHorizontal size={14} className="shrink-0 -translate-y-[0.5px]" />
                           <span className="leading-none">Manage</span>
                         </>
                       ) : (
                         <>
-                          <Plus size={13} className="shrink-0" />
+                          <Plus size={14} className="shrink-0 -translate-y-[0.5px]" />
                           <span className="leading-none">Add</span>
                         </>
                       )}
@@ -1481,34 +1255,48 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
 
                 {/* System Prompt */}
                 <div className="md:col-start-1 md:row-start-2 space-y-1.5">
-                  <div className="h-4 flex items-center gap-2">
+                  <div className="h-4 flex items-center gap-1.5">
                     <label className="text-xs font-semibold text-text-secondary leading-4">System Prompt</label>
-                    <div className="h-4 inline-flex items-center gap-0.5 px-1.5 rounded-md border border-white/10 bg-[#231e30] text-text-secondary select-none leading-none">
-                      {editPromptIndex > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleSwapEditPromptVariant(editPromptIndex - 1)}
-                          className="w-3.5 h-3.5 rounded hover:text-accent transition-colors cursor-pointer flex items-center justify-center leading-none"
-                          title={`Switch to System Prompt ${editPromptIndex}`}
-                          aria-label={`Switch to System Prompt ${editPromptIndex}`}
-                        >
-                          <ChevronLeft size={10} strokeWidth={2.5} />
-                        </button>
-                      )}
-                      <span className="font-mono text-[10px] font-semibold text-text-primary tabular-nums px-0.5 leading-none">
+                    <div className="h-4 inline-flex items-center gap-0.5 text-xs font-semibold text-text-secondary leading-4 select-none">
+                      <button
+                        type="button"
+                        disabled={editPromptIndex === 0}
+                        tabIndex={editPromptIndex > 0 ? 0 : -1}
+                        aria-hidden={editPromptIndex === 0}
+                        onClick={() => handleSwapEditPromptVariant(editPromptIndex - 1)}
+                        className={`w-3.5 h-4 inline-flex items-center justify-center leading-4 transition-colors ${
+                          editPromptIndex > 0
+                            ? 'text-text-secondary hover:text-text-primary cursor-pointer'
+                            : 'invisible pointer-events-none'
+                        }`}
+                        title={editPromptIndex > 0 ? `Switch to System Prompt ${editPromptIndex}` : undefined}
+                        aria-label={`Switch to System Prompt ${editPromptIndex}`}
+                      >
+                        <ChevronLeft size={12} strokeWidth={2.25} />
+                      </button>
+                      <span className="w-2.5 text-center text-xs font-semibold text-text-secondary tabular-nums leading-4">
                         {editPromptIndex + 1}
                       </span>
-                      {editPromptIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleSwapEditPromptVariant(editPromptIndex + 1)}
-                          className="w-3.5 h-3.5 rounded hover:text-accent transition-colors cursor-pointer flex items-center justify-center leading-none"
-                          title={`Switch to System Prompt ${editPromptIndex + 2}`}
-                          aria-label={`Switch to System Prompt ${editPromptIndex + 2}`}
-                        >
-                          <ChevronRight size={10} strokeWidth={2.5} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={editPromptIndex >= MAX_SYSTEM_PROMPT_VARIANTS - 1}
+                        tabIndex={editPromptIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1 ? 0 : -1}
+                        aria-hidden={editPromptIndex >= MAX_SYSTEM_PROMPT_VARIANTS - 1}
+                        onClick={() => handleSwapEditPromptVariant(editPromptIndex + 1)}
+                        className={`w-3.5 h-4 inline-flex items-center justify-center leading-4 transition-colors ${
+                          editPromptIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1
+                            ? 'text-text-secondary hover:text-text-primary cursor-pointer'
+                            : 'invisible pointer-events-none'
+                        }`}
+                        title={
+                          editPromptIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1
+                            ? `Switch to System Prompt ${editPromptIndex + 2}`
+                            : undefined
+                        }
+                        aria-label={`Switch to System Prompt ${editPromptIndex + 2}`}
+                      >
+                        <ChevronRight size={12} strokeWidth={2.25} />
+                      </button>
                     </div>
                   </div>
                   <textarea
@@ -1529,14 +1317,14 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       onClick={() => setEditOpeningMessageEnabled(prev => !prev)}
-                      className={`w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+                      className={`w-24 h-8 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                         editOpeningMessageEnabled 
                           ? 'border-accent/40 bg-accent/20 text-accent shadow-xs' 
                           : 'border-white/10 bg-white/5 text-text-secondary hover:text-text-primary'
                       }`}
                       title={editOpeningMessageEnabled ? "Opening message enabled (Click to turn off)" : "Opening message disabled (Click to turn on)"}
                     >
-                      {editOpeningMessageEnabled ? <MessageSquare size={13} className="shrink-0" /> : <MessageSquareOff size={13} className="shrink-0" />}
+                      {editOpeningMessageEnabled ? <MessageSquare size={14} className="shrink-0 -translate-y-[0.5px]" /> : <MessageSquareOff size={14} className="shrink-0 -translate-y-[0.5px]" />}
                       <span className="leading-none">{editOpeningMessageEnabled ? 'On' : 'Off'}</span>
                     </button>
                   </div>
@@ -1557,12 +1345,12 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                     </label>
                     <div className="flex items-center gap-2.5 shrink-0">
                       <div
-                        className={`flex items-center gap-2 transition-opacity ${
+                        className={`flex items-center gap-1.5 transition-opacity ${
                           editInitiativeEnabled ? 'opacity-100' : 'opacity-45'
                         }`}
                       >
-                        <span className="text-xs text-text-secondary leading-none">After</span>
-                        <div className="flex items-center h-[30px] px-2.5 bg-bg-input border border-border rounded-xl focus-within:border-accent transition-colors">
+                        <span className="text-xs text-text-secondary leading-none select-none">After</span>
+                        <div className="group flex items-center h-8 px-2.5 bg-bg-input border border-border rounded-xl focus-within:border-accent transition-all select-none cursor-default">
                           <input
                             type="number"
                             min={1}
@@ -1581,23 +1369,51 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                               setEditInitiativeDelay(clamped);
                               setEditInitiativeDelayInput(String(clamped));
                             }}
-                            className="w-8 bg-transparent text-xs font-medium text-text-primary text-center tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            className={`${
+                              editInitiativeDelayInput.length >= 3
+                                ? 'w-6'
+                                : editInitiativeDelayInput.length === 2
+                                  ? 'w-4'
+                                  : 'w-2.5'
+                            } h-full bg-transparent text-xs font-medium text-text-primary text-center tabular-nums cursor-text focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             aria-label="Initiative delay in seconds"
                           />
-                          <span className="text-xs text-text-secondary/80 leading-none select-none ml-0.5">s</span>
+                          <span className="text-xs text-text-secondary/80 leading-none select-none pointer-events-none ml-0.5">s</span>
+                          <div className="w-0 opacity-0 ml-0 overflow-hidden pointer-events-none group-hover:w-4 group-hover:opacity-100 group-hover:ml-1 group-hover:pointer-events-auto transition-all duration-150 flex flex-col items-center justify-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => stepEditInitiativeDelay(1)}
+                              disabled={editInitiativeDelay >= 120}
+                              className="w-4 h-3 rounded-sm flex items-center justify-center text-text-secondary hover:text-accent hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              title="Increase initiative timer by 1s"
+                              aria-label="Increase initiative timer by 1 second"
+                            >
+                              <ChevronUp size={10} strokeWidth={2.5} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => stepEditInitiativeDelay(-1)}
+                              disabled={editInitiativeDelay <= 1}
+                              className="w-4 h-3 rounded-sm flex items-center justify-center text-text-secondary hover:text-accent hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              title="Decrease initiative timer by 1s"
+                              aria-label="Decrease initiative timer by 1 second"
+                            >
+                              <ChevronDown size={10} strokeWidth={2.5} />
+                            </button>
+                          </div>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setEditInitiativeEnabled(prev => !prev)}
-                        className={`w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                        className={`w-24 h-8 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
                           editInitiativeEnabled
                             ? 'border-accent/40 bg-accent/20 text-accent shadow-xs'
                             : 'border-white/10 bg-white/5 text-text-secondary opacity-60 hover:opacity-90 hover:text-text-primary'
                         }`}
                         title={editInitiativeEnabled ? 'Initiative enabled (Click to turn off)' : 'Initiative disabled (Click to turn on)'}
                       >
-                        {editInitiativeEnabled ? <Timer size={13} className="shrink-0" /> : <TimerOff size={13} className="shrink-0" />}
+                        {editInitiativeEnabled ? <Timer size={14} className="shrink-0 -translate-y-px" /> : <TimerOff size={14} className="shrink-0 -translate-y-px" />}
                         <span className="leading-none">{editInitiativeEnabled ? 'On' : 'Off'}</span>
                       </button>
                     </div>
@@ -1651,10 +1467,10 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                             <button
                               type="button"
                               onClick={() => setIsSkipPromptModalOpen(true)}
-                              className="w-24 h-[30px] px-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 bg-accent/20 border-accent/40 text-accent hover:bg-accent/30"
+                              className="w-24 h-8 px-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 bg-accent/20 border-accent/40 text-accent hover:bg-accent/30"
                               title="Edit global Automatic / Skip prompt"
                             >
-                              <Sparkles size={13} className="shrink-0" />
+                              <Sparkles size={14} className="shrink-0 -translate-y-[0.5px]" />
                               <span className="leading-none">Automatic</span>
                             </button>
                           )}
@@ -1690,7 +1506,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                               if (!editInitiativeEnabled) return;
                               setEditCountdownVoicesEnabled(prev => !prev);
                             }}
-                            className={`w-24 h-[30px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border whitespace-nowrap shrink-0 ${
+                            className={`w-24 h-8 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border whitespace-nowrap shrink-0 ${
                               !editInitiativeEnabled
                                 ? 'border-white/10 bg-white/5 text-text-secondary cursor-not-allowed pointer-events-none'
                                 : isCountdownVoicesActive
@@ -1706,9 +1522,9 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                             }
                           >
                             {isCountdownVoicesActive ? (
-                              <Volume2 size={13} className="shrink-0" />
+                              <Volume2 size={14} className="shrink-0 -translate-y-[0.5px]" />
                             ) : (
-                              <VolumeX size={13} className="shrink-0" />
+                              <VolumeX size={14} className="shrink-0 -translate-y-[0.5px]" />
                             )}
                             <span className="leading-none">
                               {isCountdownVoicesActive ? 'On' : 'Off'}
@@ -1720,7 +1536,8 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
                   })()}
                 </div>
               </form>
-            ) : null}
+              );
+            })() : null}
           </div>
           </div>
         </div>
@@ -1762,7 +1579,7 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       )}
-      {isPronunciationModalOpen && selectedPreset && !isCreatingNew && (
+      {isPronunciationModalOpen && (isCreatingNew || selectedPreset) && (
         <PronunciationModal
           rules={editPronunciations}
           voice={editVoice}
@@ -1782,69 +1599,43 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
 
       {pendingCropWallpaper && (
         <WallpaperCropModal
-          imageSrc={pendingCropWallpaper.src}
+          imageSrc={pendingCropWallpaper}
           onCancel={handleCloseWallpaperCropModal}
           onApply={handleApplyCroppedWallpaper}
         />
       )}
 
-      {colorModalTarget === 'edit' && selectedPreset && (
+      {isColorModalOpen && (isCreatingNew || selectedPreset) && (
         <PersonaColorModal
-          personaId={selectedPreset.id}
-          personaName={editName || selectedPreset.name}
+          personaId={isCreatingNew ? undefined : selectedPreset?.id}
+          personaName={editName || (isCreatingNew ? 'New Persona' : selectedPreset?.name || 'Persona')}
           personaAvatar={editAvatar}
           personaTagline={editTagline}
           colors={editColors}
           onChange={handleEditColorsChange}
-          onClose={() => setColorModalTarget(null)}
+          onClose={() => setIsColorModalOpen(false)}
         />
       )}
 
-      {colorModalTarget === 'new' && (
-        <PersonaColorModal
-          personaName={newName || 'New Persona'}
-          personaAvatar={newAvatar}
-          personaTagline={newTagline}
-          colors={newColors}
-          onChange={setNewColors}
-          onClose={() => setColorModalTarget(null)}
-        />
-      )}
-
-      {wallpaperModalTarget === 'edit' && selectedPreset && editWallpaper.trim() && (
+      {isWallpaperEffectsModalOpen && (isCreatingNew || selectedPreset) && editWallpaper.trim() && (
         <WallpaperEffectsModal
-          personaName={editName || selectedPreset.name}
+          personaName={editName || (isCreatingNew ? 'New Persona' : selectedPreset?.name || 'Persona')}
           wallpaper={editWallpaper}
           effects={editWallpaperEffects}
           bubbleColor={editColors.bubbleColor}
           onChange={handleEditWallpaperEffectsChange}
           onReplaceWallpaper={() => {
-            setWallpaperModalTarget(null);
-            openWallpaperFilePicker('edit');
+            setIsWallpaperEffectsModalOpen(false);
+            openWallpaperFilePicker();
           }}
-          onClose={() => setWallpaperModalTarget(null)}
+          onClose={() => setIsWallpaperEffectsModalOpen(false)}
         />
       )}
 
-      {wallpaperModalTarget === 'new' && newWallpaper.trim() && (
-        <WallpaperEffectsModal
-          personaName={newName || 'New Persona'}
-          wallpaper={newWallpaper}
-          effects={newWallpaperEffects}
-          bubbleColor={newColors.bubbleColor}
-          onChange={(next) => setNewWallpaperEffects(normalizeWallpaperEffects(next))}
-          onReplaceWallpaper={() => {
-            setWallpaperModalTarget(null);
-            openWallpaperFilePicker('new');
-          }}
-          onClose={() => setWallpaperModalTarget(null)}
-        />
-      )}
-
-      {isAutopromptModalOpen && selectedPreset && !isCreatingNew && (
+      {isAutopromptModalOpen && (isCreatingNew || selectedPreset) && (
         <AutopromptVariationsModal
-          sourcePersonaId={selectedPreset.id}
-          sourcePersonaName={editName || selectedPreset.name}
+          sourcePersonaId={isCreatingNew ? 'new-persona-draft' : selectedPreset!.id}
+          sourcePersonaName={editName || (isCreatingNew ? 'New Persona' : selectedPreset!.name)}
           sourcePersonaTagline={editTagline}
           sourcePersonaSystemPrompt={editPrompt}
           sourcePersonaAvatar={editAvatar}
@@ -1861,6 +1652,14 @@ export function PersonaStudioModal({ onClose }: { onClose: () => void }) {
               cleanedVariations.length === 0
                 ? 'automatic'
                 : normalizeInitiativeMode(editInitiativeMode, cleanedVariations);
+
+            if (isCreatingNew || !selectedPreset) {
+              setEditInitiativeVariations(cleanedVariations);
+              if (cleanedVariations.length === 0) {
+                setEditInitiativeMode('automatic');
+              }
+              return;
+            }
 
             skipNextFormSyncRef.current = true;
             const updated = updatePersona(selectedPreset.id, {

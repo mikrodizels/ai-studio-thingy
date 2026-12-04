@@ -37,8 +37,8 @@ export function AudioVisualizer() {
   const personaColors = resolvePersonaColors(activePersona?.colors, activePersona?.id || template);
   const personaNameColor = personaColors.nameColor;
   const userNameColor = userColors.nameColor;
-  const personaWaveColor = personaColors.textColor;
-  const userWaveColor = userColors.textColor;
+  const personaWaveColor = personaNameColor;
+  const userWaveColor = userNameColor;
 
   const personaWaveColorRef = useRef(personaWaveColor);
   const userWaveColorRef = useRef(userWaveColor);
@@ -60,17 +60,20 @@ export function AudioVisualizer() {
   }, [isUserMuted]);
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas ? canvas.getContext('2d') : null;
+
     if (!connected) {
       setUserLevel(0);
       setAgentLevel(0);
+      if (canvas && ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
       return;
     }
 
+    if (!canvas || !ctx) return;
     let animationId: number;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
 
     // Fast reusable typed arrays
     const userBuffer = new Uint8Array(32);
@@ -172,6 +175,7 @@ export function AudioVisualizer() {
 
     return () => {
       cancelAnimationFrame(animationId);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
   }, [connected, getUserAnalyser, getAgentAnalyser]);
 

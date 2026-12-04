@@ -3,15 +3,24 @@ import { ConversationTurn, PersonaStabilityConfig, StoryMemoryState } from './ty
 export const LIVE_MODEL_CONTEXT_LIMIT = 128_000;
 export const LEGACY_MAX_CONTEXT_LIMIT = 131_072;
 
+export const MIN_LOOP_GUARD_REPLY_COUNT = 3;
+export const MAX_LOOP_GUARD_REPLY_COUNT = 6;
+export const MIN_LOOP_GUARD_CHARS = 5;
+export const MAX_LOOP_GUARD_CHARS = 40;
+
 export const DEFAULT_STABILITY_CONFIG: PersonaStabilityConfig = {
   autoRollingRefresh: true,
   rollingRefreshThreshold: 58_000,
   autoReanchorTurnInterval: 14,
   verbatimTurnWindow: 14,
   antiRepetitionEnabled: true,
+  loopGuardReplyCount: 3,
+  loopGuardMinChars: 35,
+  loopGuardSoundEnabled: true,
 };
 
 export const EMPTY_STORY_MEMORY: StoryMemoryState = {
+  isEnabled: true,
   summary: '',
   summarizedUpToTurnId: null,
   summarizedTurnCount: 0,
@@ -55,6 +64,22 @@ export function normalizeStabilityConfig(raw: any): PersonaStabilityConfig {
       typeof raw.antiRepetitionEnabled === 'boolean'
         ? raw.antiRepetitionEnabled
         : DEFAULT_STABILITY_CONFIG.antiRepetitionEnabled,
+    loopGuardReplyCount: clampNumber(
+      Number(raw.loopGuardReplyCount),
+      MIN_LOOP_GUARD_REPLY_COUNT,
+      MAX_LOOP_GUARD_REPLY_COUNT,
+      DEFAULT_STABILITY_CONFIG.loopGuardReplyCount
+    ),
+    loopGuardMinChars: clampNumber(
+      Number(raw.loopGuardMinChars),
+      MIN_LOOP_GUARD_CHARS,
+      MAX_LOOP_GUARD_CHARS,
+      DEFAULT_STABILITY_CONFIG.loopGuardMinChars
+    ),
+    loopGuardSoundEnabled:
+      typeof raw.loopGuardSoundEnabled === 'boolean'
+        ? raw.loopGuardSoundEnabled
+        : DEFAULT_STABILITY_CONFIG.loopGuardSoundEnabled,
   };
 }
 
@@ -63,6 +88,7 @@ export function normalizeStoryMemory(raw: any): StoryMemoryState {
     return { ...EMPTY_STORY_MEMORY };
   }
   return {
+    isEnabled: typeof raw.isEnabled === 'boolean' ? raw.isEnabled : true,
     summary: typeof raw.summary === 'string' ? raw.summary : '',
     summarizedUpToTurnId:
       typeof raw.summarizedUpToTurnId === 'string' && raw.summarizedUpToTurnId.trim()
@@ -117,140 +143,215 @@ export function getUnsummarizedAgedTurns(
   return agedTurns.slice(idx + 1);
 }
 
-interface ExtractedOpener {
-  kind: 'tag' | 'phrase';
-  key: string;
-  label: string;
-  stripEndIndex: number;
+function getCommonSubstringsOfLength(lowers: string[], len: number): string[] {
+  if (len <= 0 || lowers.length === 0) return [];
+
+  // Use shortest reply as anchor to minimize candidate set
+  let shortest = lowers[0];
+  for (let i = 1; i < lowers.length; i++) {
+    if (lowers[i].length < shortest.length) {
+      shortest = lowers[i];
+    }
+  }
+  if (shortest.length < len) return [];
+
+  let candidates = new Set<string>();
+  for (let i = 0; i <= shortest.length - len; i++) {
+    candidates.add(shortest.slice(i, i + len));
+  }
+
+  for (let sIdx = 0; sIdx < lowers.length; sIdx++) {
+    const str = lowers[sIdx];
+    if (str === shortest) continue;
+    const nextCandidates = new Set<string>();
+    for (let i = 0; i <= str.length - len; i++) {
+      const sub = str.slice(i, i + len);
+      if (candidates.has(sub)) {
+        nextCandidates.add(sub);
+      }
+    }
+    candidates = nextCandidates;
+    if (candidates.size === 0) return [];
+  }
+
+  return Array.from(candidates);
 }
 
-const LAUGH_TAG_STEMS = new Set([
-  'laugh',
-  'laughs',
-  'laughter',
-  'giggle',
-  'giggles',
-  'giggling',
-  'chuckle',
-  'chuckles',
-  'snicker',
-  'snickers',
-  'cackle',
-]);
+function findLongestConsecutiveLoop(lowers: string[], minChars: number): string | null {
+  if (lowers.length < 2) return null;
+  let minLen = Infinity;
+  for (const s of lowers) {
+    if (s.length < minLen) minLen = s.length;
+  }
+  if (!Number.isFinite(minLen) || minLen < minChars) return null;
 
-function normalizeTagKey(rawTagInner: string): string {
-  const cleaned = rawTagInner
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return '';
-  if (LAUGH_TAG_STEMS.has(cleaned)) return 'tag:laughter';
-  return `tag:${cleaned}`;
-}
+  let lo = minChars;
+  let hi = minLen;
+  let bestLen = 0;
+  let bestMatches: string[] = [];
 
-export function extractLeadingOpener(text: string): ExtractedOpener | null {
-  const trimmedStart = text.trimStart();
-  if (!trimmedStart) return null;
-  const leadingWhitespaceLen = text.length - trimmedStart.length;
-
-  // 1. Leading stage / audio expression tags: <laughter>, [giggle], (sighs), *chuckles*
-  const tagMatch = /^(<[^>\n]{1,32}>|\[[^\]\n]{1,32}\]|\([^)\n]{1,32}\)|\*[^*\n]{1,32}\*)([\s,.:;!?-]*)/.exec(
-    trimmedStart
-  );
-  if (tagMatch) {
-    const fullTag = tagMatch[1];
-    const inner = fullTag.slice(1, -1);
-    const key = normalizeTagKey(inner);
-    if (key) {
-      return {
-        kind: 'tag',
-        key,
-        label: fullTag,
-        stripEndIndex: leadingWhitespaceLen + tagMatch[0].length,
-      };
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const matches = getCommonSubstringsOfLength(lowers, mid);
+    if (matches.length > 0) {
+      bestLen = mid;
+      bestMatches = matches;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
     }
   }
 
-  // 2. Leading repeated phrase / stutter stem (first 2-3 words)
-  const wordRegex = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
-  const words: Array<{ raw: string; end: number }> = [];
-  let match: RegExpExecArray | null;
-  while ((match = wordRegex.exec(trimmedStart)) !== null && words.length < 4) {
-    words.push({ raw: match[0], end: match.index + match[0].length });
-  }
+  if (bestLen < minChars || bestMatches.length === 0) return null;
 
-  if (words.length >= 2) {
-    const stemWords = words.slice(0, Math.min(3, words.length));
-    const normalizedStem = stemWords
-      .map((w) => w.raw.toLowerCase())
-      .join(' ')
-      .trim();
-
-    if (normalizedStem.length >= 6) {
-      const lastWordEnd = stemWords[stemWords.length - 1].end;
-      const tailSlice = trimmedStart.slice(lastWordEnd);
-      const trailingPunctMatch = /^[\s,.:;!?…—-]*/.exec(tailSlice);
-      const stripLen = lastWordEnd + (trailingPunctMatch ? trailingPunctMatch[0].length : 0);
-      return {
-        kind: 'phrase',
-        key: `phrase:${normalizedStem}`,
-        label: trimmedStart.slice(0, lastWordEnd),
-        stripEndIndex: leadingWhitespaceLen + stripLen,
-      };
+  const pickBestTrimmed = (candidates: string[]): string | null => {
+    let chosen: string | null = null;
+    for (const raw of candidates) {
+      const trimmed = raw.trim();
+      if (trimmed.length >= minChars) {
+        if (!chosen || trimmed.length > chosen.length) {
+          chosen = trimmed;
+        }
+      }
     }
+    return chosen;
+  };
+
+  let resolved = pickBestTrimmed(bestMatches);
+  if (resolved) return resolved;
+
+  // Fallback in rare boundary-whitespace tie where maxLen is M..M+2 with padding spaces
+  for (let fallbackLen = bestLen - 1; fallbackLen >= minChars; fallbackLen--) {
+    resolved = pickBestTrimmed(getCommonSubstringsOfLength(lowers, fallbackLen));
+    if (resolved) return resolved;
   }
 
   return null;
 }
 
-export function stripRepeatedOpenerFromText(text: string, stripEndIndex: number): string {
-  const remainder = text.slice(stripEndIndex).trimStart();
-  if (!remainder) {
-    return text.trim();
+function removeLoopSubstringFromText(text: string, loopLower: string): {
+  cleanedText: string;
+  removedOriginal: string | null;
+} {
+  if (!text || !loopLower) {
+    return { cleanedText: text, removedOriginal: null };
   }
-  // Uppercase first alphabetic character cleanly when a sentence boundary was stripped
-  return remainder.replace(/^([a-z])/, (c) => c.toUpperCase());
+
+  const lower = text.toLowerCase();
+  const loopLen = loopLower.length;
+  let cursor = 0;
+  let idx = lower.indexOf(loopLower, cursor);
+  if (idx === -1) {
+    return { cleanedText: text, removedOriginal: null };
+  }
+
+  const removedOriginal = text.slice(idx, idx + loopLen);
+  const parts: string[] = [];
+  let removedAtStart = idx === 0 || text.slice(0, idx).trim().length === 0;
+
+  while (idx !== -1) {
+    parts.push(text.slice(cursor, idx));
+    cursor = idx + loopLen;
+    idx = lower.indexOf(loopLower, cursor);
+  }
+  parts.push(text.slice(cursor));
+
+  let result = parts.join(' ');
+
+  // Clean up spacing and stray punctuation left by surgical removal
+  result = result
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,;:])\s*([,;:])+/g, '$1')
+    .replace(/(^|\s)[,;:]+\s*/g, '$1')
+    .trim();
+
+  if (removedAtStart && result) {
+    result = result.replace(/^([a-z])/, (c) => c.toUpperCase());
+  }
+
+  return {
+    cleanedText: result,
+    removedOriginal,
+  };
 }
 
-export interface OpenerLoopResult {
-  triggered: boolean;
-  openerKey: string;
-  openerLabel: string;
+export interface LoopGuardUpdate {
+  turnId: string;
   cleanedText: string;
 }
 
+export interface LoopGuardResult {
+  triggered: boolean;
+  removedLoopText: string;
+  replyCount: number;
+  firstTurnId: string;
+  updates: LoopGuardUpdate[];
+}
+
 /**
- * Checks whether the latest finalized agent turn completes a 3-consecutive-reply
- * identical opener loop (e.g. 3x `<laughter>` or 3x identical opening stem).
+ * Checks whether the last N consecutive finalized agent replies share any consecutive
+ * character run (case-insensitive) of length >= minChars. When triggered, removes the
+ * longest shared run from replies #2..#N while keeping reply #1 untouched.
  */
-export function detectThreeTurnOpenerLoop(
+export function detectAndRemoveConsecutiveLoop(
   allTurns: ConversationTurn[],
-  targetTurnId: string
-): OpenerLoopResult | null {
-  const finalizedAgentTurns = allTurns.filter(
-    (t) => t.role === 'agent' && t.text.trim().length > 0 && (t.id === targetTurnId || t.isFinal !== false)
+  targetTurnId: string,
+  replyCount: number = DEFAULT_STABILITY_CONFIG.loopGuardReplyCount,
+  minChars: number = DEFAULT_STABILITY_CONFIG.loopGuardMinChars
+): LoopGuardResult | null {
+  const safeCount = clampNumber(
+    replyCount,
+    MIN_LOOP_GUARD_REPLY_COUNT,
+    MAX_LOOP_GUARD_REPLY_COUNT,
+    DEFAULT_STABILITY_CONFIG.loopGuardReplyCount
   );
-  const idx = finalizedAgentTurns.findIndex((t) => t.id === targetTurnId);
-  if (idx < 2) return null;
+  const safeMinChars = clampNumber(
+    minChars,
+    MIN_LOOP_GUARD_CHARS,
+    MAX_LOOP_GUARD_CHARS,
+    DEFAULT_STABILITY_CONFIG.loopGuardMinChars
+  );
 
-  const prev2 = finalizedAgentTurns[idx - 2];
-  const prev1 = finalizedAgentTurns[idx - 1];
-  const current = finalizedAgentTurns[idx];
+  const finalizedAgentTurns = allTurns.filter(
+    (t) =>
+      t.role === 'agent' &&
+      t.text.trim().length > 0 &&
+      (t.id === targetTurnId || t.isFinal !== false)
+  );
+  const targetIdx = finalizedAgentTurns.findIndex((t) => t.id === targetTurnId);
+  if (targetIdx < safeCount - 1) return null;
 
-  const o2 = extractLeadingOpener(prev2.text);
-  const o1 = extractLeadingOpener(prev1.text);
-  const o0 = extractLeadingOpener(current.text);
+  const streak = finalizedAgentTurns.slice(targetIdx - (safeCount - 1), targetIdx + 1);
+  const lowers = streak.map((t) => t.text.toLowerCase());
+  const matchedLower = findLongestConsecutiveLoop(lowers, safeMinChars);
+  if (!matchedLower) return null;
 
-  if (!o2 || !o1 || !o0) return null;
-  if (o2.kind !== o1.kind || o1.kind !== o0.kind) return null;
-  if (o2.key !== o1.key || o1.key !== o0.key) return null;
+  const updates: LoopGuardUpdate[] = [];
+  let displayRemovedText = matchedLower;
 
-  const cleanedText = stripRepeatedOpenerFromText(current.text, o0.stripEndIndex);
+  // Keep streak[0] intact; remove the detected loop from replies #2..#N
+  for (let i = 1; i < streak.length; i++) {
+    const turn = streak[i];
+    const { cleanedText, removedOriginal } = removeLoopSubstringFromText(turn.text, matchedLower);
+    if (removedOriginal !== null) {
+      if (i === streak.length - 1 && removedOriginal.trim()) {
+        displayRemovedText = removedOriginal.trim();
+      }
+      updates.push({
+        turnId: turn.id,
+        cleanedText,
+      });
+    }
+  }
+
+  if (updates.length === 0) return null;
+
   return {
     triggered: true,
-    openerKey: o0.key,
-    openerLabel: o0.label,
-    cleanedText: cleanedText || current.text.trim(),
+    removedLoopText: displayRemovedText,
+    replyCount: safeCount,
+    firstTurnId: streak[0].id,
+    updates,
   };
 }

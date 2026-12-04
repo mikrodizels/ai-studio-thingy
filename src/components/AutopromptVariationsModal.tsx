@@ -517,7 +517,7 @@ export function AutopromptVariationsModal({
       onClick={handleClose}
     >
       <div
-        className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-[1380px] max-w-[calc(100vw-2rem)] h-[774px] max-h-[calc(100vh-2rem)] flex flex-col shadow-2xl overflow-hidden font-sans text-xs leading-relaxed relative"
+        className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-[1346px] max-w-[calc(100vw-2rem)] h-[740px] max-h-[calc(100vh-2rem)] flex flex-col shadow-2xl overflow-hidden font-sans text-xs leading-relaxed relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -1,19 +1,20 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { useAppState } from '../lib/state';
-import { Send, SkipForward, Monitor, Copy, CopyCheck, Trash2, RefreshCw, Edit2, PencilLine, Download, FileCheck2, Brain, Sparkles, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Play, Square, Timer, GripVertical, User, Rewind } from 'lucide-react';
+import { Send, SkipForward, Monitor, Copy, CopyCheck, Trash2, RefreshCw, Edit2, PencilLine, Download, FileCheck2, Brain, Sparkles, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Play, Square, Timer, GripVertical, User, Rewind, ShieldCheck } from 'lucide-react';
 import { useLiveAPI } from '../lib/useLiveAPI';
 import { useScreenShare } from '../lib/ScreenShareContext';
 import { connectLiveSession } from '../lib/live-client';
 import { ConversationTurn, TurnVariant } from '../lib/types';
 import { AudioStreamer } from '../lib/audio-streamer';
-import { buildThinkingConfig, isModelWithoutThinking, formatThinkingMeta, normalizeThinkingLevelForModel } from '../lib/thinking';
+import { buildThinkingConfig, isModelWithoutThinking, formatThinkingMeta, normalizeLiveModelId, normalizeThinkingLevelForModel } from '../lib/thinking';
 import { buildSkipDirective, getAllPersonas, getPersonaName, getVariationDisplayName } from '../lib/presets';
 import { PersonaAvatar, isImageAvatar } from './PersonaAvatar';
 import { SnapbackPhraseText } from './SnapbackPhraseText';
+import { triggerSnapbackGlitchFx } from '../lib/snapbackFx';
 import { resolveActiveAvatarContextParts } from '../lib/imageUtils';
 import { renderFormattedChatText } from '../lib/format-text';
-import { findBannedSpeechMatch, trimTextBeforeCompletedSentence } from '../lib/bannedSpeech';
+import { findReplyBlacklistMatch, trimTextBeforeCompletedSentence } from '../lib/replyBlacklist';
 import {
   COUNTDOWN_MAX_SEC,
   COUNTDOWN_MIN_SEC,
@@ -227,6 +228,7 @@ export function MiddlePanel() {
   const skipNextAutoScrollRef = useRef(false);
   const dragBlockedByChildRef = useRef(false);
   const playedSnapbackFxIdsRef = useRef<Set<string>>(new Set());
+  const playedLoopGuardFxIdsRef = useRef<Set<string>>(new Set());
   const bubbleElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const typingTimerRef = useRef<any>(null);
   const skipTimerRef = useRef<any>(null);
@@ -270,6 +272,61 @@ export function MiddlePanel() {
       stopCountdownAudio();
     }
   }, [isAgentMuted, stopCountdownAudio]);
+
+  const replayLoopGuardBubbleFx = useCallback((targetTurnIds: string[], scrollFirst = false) => {
+    const cleanups: Array<() => void> = [];
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    let hasScrolled = false;
+
+    targetTurnIds.forEach((turnId, idx) => {
+      const bubbleEl = bubbleElementsRef.current.get(turnId);
+      if (!bubbleEl) return;
+      if (scrollFirst && !hasScrolled) {
+        hasScrolled = true;
+        bubbleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      const timer = setTimeout(() => {
+        const el = bubbleElementsRef.current.get(turnId);
+        if (el) {
+          cleanups.push(
+            triggerSnapbackGlitchFx({
+              targetEl: el,
+              variant: 'button',
+            })
+          );
+        }
+      }, idx * 55);
+      timers.push(timer);
+    });
+
+    return () => {
+      timers.forEach(clearTimeout);
+      cleanups.forEach((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    const freshPurges = turns.filter(
+      (t) =>
+        t.role === 'system' &&
+        t.loopGuardPurge &&
+        !playedLoopGuardFxIdsRef.current.has(t.loopGuardPurge.id)
+    );
+    if (freshPurges.length === 0) return;
+
+    const cleanups: Array<() => void> = [];
+    for (const turn of freshPurges) {
+      const purge = turn.loopGuardPurge!;
+      playedLoopGuardFxIdsRef.current.add(purge.id);
+      if (now - purge.triggeredAt <= 4500) {
+        cleanups.push(replayLoopGuardBubbleFx(purge.targetTurnIds));
+      }
+    }
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
+  }, [turns, replayLoopGuardBubbleFx]);
 
   const playCountdownNumber = useCallback((voiceName: string, sec: number) => {
     if (isAgentMutedRef.current) return;
@@ -868,7 +925,7 @@ export function MiddlePanel() {
           userInfo: state.userInfo,
           isUserInfoEnabled: state.isUserInfoEnabled,
           systemPrompt: state.systemPrompt,
-          storyMemory: state.storyMemory.summary,
+          storyMemory: state.storyMemory.isEnabled !== false ? state.storyMemory.summary : '',
           recentHistory,
           ...(avatarContext.personaImage || avatarContext.userImage
             ? {
@@ -943,7 +1000,7 @@ export function MiddlePanel() {
           userInfo: state.userInfo,
           isUserInfoEnabled: state.isUserInfoEnabled,
           systemPrompt: state.systemPrompt,
-          storyMemory: state.storyMemory.summary,
+          storyMemory: state.storyMemory.isEnabled !== false ? state.storyMemory.summary : '',
           recentPrior,
           previousRepliesList,
           hasThinking,
@@ -968,9 +1025,9 @@ export function MiddlePanel() {
 
       const parsed = await res.json();
       let newText = (parsed.text || '').trim();
-      const bannedMatch = findBannedSpeechMatch(newText, state.bannedSpeech?.phrases || []);
-      if (bannedMatch) {
-        newText = trimTextBeforeCompletedSentence(newText, bannedMatch.matchIndex).trim();
+      const blacklistMatch = findReplyBlacklistMatch(newText, state.replyBlacklist?.phrases || []);
+      if (blacklistMatch) {
+        newText = trimTextBeforeCompletedSentence(newText, blacklistMatch.matchIndex).trim();
       }
       const newThinking = parsed.thinkingText ? String(parsed.thinkingText).trim() : (hasThinking ? (turn.thinkingText || '').trim() : undefined);
 
@@ -1104,13 +1161,10 @@ export function MiddlePanel() {
           .map((v, i) => `Previous Variant ${i + 1}:\n"${v.text}"`)
           .join('\n\n');
 
-        const usedModel = state.model || 'gemini-3.1-pro-preview';
+        const usedModel = normalizeLiveModelId(state.model);
         const usedThinkingLevel = normalizeThinkingLevelForModel(usedModel, state.thinkingLevel);
 
-        let liveModel = usedModel;
-        if (liveModel === 'gemini-3.1-pro-preview') {
-          liveModel = 'gemini-3.1-flash-live-preview';
-        }
+        const liveModel = usedModel;
 
         const thinkingConfig = buildThinkingConfig(usedModel, state.thinkingLevel);
 
@@ -1154,7 +1208,7 @@ export function MiddlePanel() {
             ...(thinkingConfig ? { thinkingConfig } : {}),
             systemInstruction: {
               parts: [{
-                text: `User Name: ${state.userName}\n${state.isUserInfoEnabled ? `User Info: ${state.userInfo}\n\n` : ''}${state.systemPrompt}${state.storyMemory.summary.trim() ? `\n\n=== LONG-TERM STORY & CONTINUITY MEMORY ===\n${state.storyMemory.summary.trim()}\n=============================================` : ''}\n\n=== RECENT DIALOGUE ===\n${recentPrior.join('\n')}\n=====================\n\nPREVIOUS VARIATIONS FOR THIS TURN:\n${previousRepliesList}\n\nCRITICAL INSTRUCTIONS FOR THIS REGENERATION:\n- You are generating a completely FRESH and DIFFERENT reply in character.\n- The reply MUST vary substantially in vocabulary, sentence structure, length, and phrasing compared to all previous variants.\n- NEVER break character, acknowledge regeneration, or mention previous attempts.\n- Speak directly, naturally, and completely in character.${avatarContext.systemAwarenessNote}`
+                text: `User Name: ${state.userName}\n${state.isUserInfoEnabled ? `User Info: ${state.userInfo}\n\n` : ''}${state.systemPrompt}${state.storyMemory.isEnabled !== false && state.storyMemory.summary.trim() ? `\n\n=== LONG-TERM STORY & CONTINUITY MEMORY ===\n${state.storyMemory.summary.trim()}\n=============================================` : ''}\n\n=== RECENT DIALOGUE ===\n${recentPrior.join('\n')}\n=====================\n\nPREVIOUS VARIATIONS FOR THIS TURN:\n${previousRepliesList}\n\nCRITICAL INSTRUCTIONS FOR THIS REGENERATION:\n- You are generating a completely FRESH and DIFFERENT reply in character.\n- The reply MUST vary substantially in vocabulary, sentence structure, length, and phrasing compared to all previous variants.\n- NEVER break character, acknowledge regeneration, or mention previous attempts.\n- Speak directly, naturally, and completely in character.${avatarContext.systemAwarenessNote}`
               }]
             },
             outputAudioTranscription: {},
@@ -1198,14 +1252,14 @@ export function MiddlePanel() {
                   const separator = needTurnSeparator && accumulatedText && !/\s$/.test(accumulatedText) && !/^\s/.test(outputTranscription.text) ? ' ' : '';
                   needTurnSeparator = false;
                   const candidateText = accumulatedText + separator + outputTranscription.text;
-                  const bannedPhrases = useAppState.getState().bannedSpeech?.phrases || [];
-                  const bannedMatch = findBannedSpeechMatch(candidateText, bannedPhrases);
+                  const blacklistedPhrases = useAppState.getState().replyBlacklist?.phrases || [];
+                  const blacklistMatch = findReplyBlacklistMatch(candidateText, blacklistedPhrases);
 
-                  if (bannedMatch) {
+                  if (blacklistMatch) {
                     liveStreamerRef.current?.stop();
                     accumulatedText = trimTextBeforeCompletedSentence(
                       candidateText,
-                      bannedMatch.matchIndex
+                      blacklistMatch.matchIndex
                     );
                     accumulatedAudio.length = 0;
                     if (accumulatedText.trim()) {
@@ -1279,7 +1333,7 @@ export function MiddlePanel() {
     liveStreamerRef.current.stop();
 
     const activeState = useAppState.getState();
-    const regenModel = activeState.model || 'gemini-3.1-pro-preview';
+    const regenModel = normalizeLiveModelId(activeState.model);
     const regenThinkingLevel = normalizeThinkingLevelForModel(regenModel, activeState.thinkingLevel);
 
     const newIndex = currentVariants.length;
@@ -1315,7 +1369,7 @@ export function MiddlePanel() {
         }
       );
 
-      // Retry live generation once if banned-speech filtering yielded empty output
+      // Retry live generation once if reply-blacklist filtering yielded empty output
       if (!liveResult || !liveResult.text) {
         liveStreamerRef.current?.stop();
         updateTurn(turn.id, { text: '', thinkingText: '' });
@@ -1418,9 +1472,9 @@ export function MiddlePanel() {
         void handleRegenerateRef.current(target);
       }
     };
-    window.addEventListener('banned-speech-auto-regenerate', onAutoRegenerate);
+    window.addEventListener('reply-blacklist-auto-regenerate', onAutoRegenerate);
     return () => {
-      window.removeEventListener('banned-speech-auto-regenerate', onAutoRegenerate);
+      window.removeEventListener('reply-blacklist-auto-regenerate', onAutoRegenerate);
     };
   }, []);
 
@@ -1648,6 +1702,7 @@ export function MiddlePanel() {
             dropTarget?.turnId === turn.id && dropTarget.position === 'after';
 
           if (turn.role === 'system') {
+            const purge = turn.loopGuardPurge;
             return (
               <motion.div
                 key={turn.id}
@@ -1662,7 +1717,13 @@ export function MiddlePanel() {
               >
                 {isDropBefore && renderDropIndicator('before')}
                 {isDropAfter && renderDropIndicator('after')}
-                <div className="inline-flex items-center justify-center gap-2 max-w-[88%] px-3 py-1 rounded-xl bg-[#181324]/82 backdrop-blur-md border border-white/12 shadow-[0_2px_12px_rgba(0,0,0,0.45)]">
+                <div
+                  className={`inline-flex items-center justify-center gap-2 max-w-[88%] px-3 py-1 rounded-xl backdrop-blur-md shadow-[0_2px_12px_rgba(0,0,0,0.45)] ${
+                    purge
+                      ? 'bg-[#191529]/88 border border-cyan-400/25'
+                      : 'bg-[#181324]/82 border border-white/12'
+                  }`}
+                >
                   {isTurnDraggable && (
                     <span
                       className="opacity-0 group-hover/sys:opacity-80 text-text-secondary transition-opacity shrink-0"
@@ -1671,9 +1732,27 @@ export function MiddlePanel() {
                       <GripVertical size={12} />
                     </span>
                   )}
-                  <span className="text-xs leading-relaxed italic text-[#f0ebf5]/92 text-center">
-                    {turn.text}
-                  </span>
+                  {purge ? (
+                    <button
+                      type="button"
+                      onClick={() => replayLoopGuardBubbleFx(purge.targetTurnIds, true)}
+                      className="inline-flex items-center flex-wrap justify-center gap-x-1.5 gap-y-0.5 text-xs leading-relaxed text-[#f0ebf5]/92 text-center cursor-pointer hover:text-white transition-colors"
+                      title="Click to highlight cleaned consecutive replies"
+                    >
+                      <ShieldCheck size={13} className="text-cyan-300 shrink-0" />
+                      <span>Loop Guard removed</span>
+                      <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-cyan-400/12 border border-cyan-400/25 text-cyan-200 line-through decoration-cyan-300/75">
+                        &ldquo;{purge.removedText}&rdquo;
+                      </span>
+                      <span>
+                        from the last {purge.replyCount} consecutive replies of {purge.personaName}
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="text-xs leading-relaxed italic text-[#f0ebf5]/92 text-center">
+                      {turn.text}
+                    </span>
+                  )}
                   <button 
                     onClick={() => removeTurn(turn.id)} 
                     className="opacity-0 group-hover/sys:opacity-100 p-0.5 text-text-secondary hover:text-red-400 rounded hover:bg-white/10 transition-all shrink-0 cursor-pointer" 

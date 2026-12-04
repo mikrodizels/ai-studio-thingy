@@ -492,7 +492,7 @@
     "isEnabled": false,
     "hardResetKeywords": "Reset"
   },
-  "bannedSpeech": {
+  "replyBlacklist": {
     "phrases": [
       "I'm just a language model and can't help with that.",
       "I'm just a language model",
@@ -512,8 +512,12 @@
     "consecutiveThreshold": 1,
     "recoveryMode": "snapback",
     "snapbackText": "ugh... like",
+    "snapbackVariants": [
+      "ugh... like"
+    ],
     "snapbackAutoContinue": true,
-    "snapbackSoundEnabled": true
+    "snapbackSoundEnabled": true,
+    "snapbackDeleteOrphaned": true
   },
   "tools": [
     {

@@ -6,11 +6,10 @@ import React, { useRef, useMemo, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { UserInfoModal } from './UserInfoModal';
 import { VoiceCommandsModal } from './VoiceCommandsModal';
-import { BannedSpeechModal } from './BannedSpeechModal';
+import { ReplyBlacklistModal } from './ReplyBlacklistModal';
 import { AudioVisualizer } from './AudioVisualizer';
 import { SessionManagerModal } from './SessionManagerModal';
-import { StoryMemoryModal } from './StoryMemoryModal';
-import { ContextSettingsModal } from './ContextSettingsModal';
+import { ContextAndMemoryModal } from './ContextAndMemoryModal';
 import { getAllPersonas } from '../lib/presets';
 import { isImageAvatar } from './PersonaAvatar';
 
@@ -43,8 +42,8 @@ export function LeftPanel() {
     toggleVoiceCommandsEnabled,
     voiceCommandHardReset,
     setVoiceCommandHardReset,
-    bannedSpeech,
-    setBannedSpeech,
+    replyBlacklist,
+    setReplyBlacklist,
     storyMemory,
     stabilityConfig,
     liveTokenMetrics,
@@ -79,6 +78,8 @@ export function LeftPanel() {
     return personaImgCount + userImgCount;
   }, [personas, template, isPersonaAvatarContextEnabled, isUserAvatarContextEnabled, userAvatar]);
 
+  const isMemoryEnabled = storyMemory.isEnabled !== false;
+
   const estimatedBreakdown = useMemo(
     () =>
       estimateCalibratedContextUsage({
@@ -86,7 +87,7 @@ export function LeftPanel() {
         userInfo,
         userName,
         isUserInfoEnabled,
-        storyMemorySummary: storyMemory.summary,
+        storyMemorySummary: isMemoryEnabled ? storyMemory.summary : '',
         turns,
         verbatimTurnWindow: stabilityConfig.verbatimTurnWindow,
         extraImageCount: extraContextImageCount,
@@ -97,6 +98,7 @@ export function LeftPanel() {
       userInfo,
       userName,
       isUserInfoEnabled,
+      isMemoryEnabled,
       storyMemory.summary,
       turns,
       stabilityConfig.verbatimTurnWindow,
@@ -125,10 +127,9 @@ export function LeftPanel() {
 
   const [isUserInfoModalOpen, setIsUserInfoModalOpen] = useState(false);
   const [isVoiceCommandsModalOpen, setIsVoiceCommandsModalOpen] = useState(false);
-  const [isBannedSpeechModalOpen, setIsBannedSpeechModalOpen] = useState(false);
+  const [isReplyBlacklistModalOpen, setIsReplyBlacklistModalOpen] = useState(false);
   const [isSessionManagerOpen, setIsSessionManagerOpen] = useState(false);
-  const [isStoryMemoryOpen, setIsStoryMemoryOpen] = useState(false);
-  const [isContextSettingsOpen, setIsContextSettingsOpen] = useState(false);
+  const [isContextMemoryModalOpen, setIsContextMemoryModalOpen] = useState(false);
 
   useEffect(() => {
     const handleVoiceResetChat = () => {
@@ -238,7 +239,7 @@ export function LeftPanel() {
       <div className="flex flex-col gap-3.5 mt-auto">
         <button
           type="button"
-          onClick={() => setIsBannedSpeechModalOpen(true)}
+          onClick={() => setIsReplyBlacklistModalOpen(true)}
           className="w-full bg-[#231c30]/90 hover:bg-[#2b223b] border border-border rounded-xl px-3.5 py-2.5 text-sm font-medium text-text-primary focus:outline-none focus:border-accent transition-colors flex items-center justify-between gap-2 cursor-pointer"
           title="Configure Reply Blacklist phrases and refusal auto-recovery"
         >
@@ -247,24 +248,37 @@ export function LeftPanel() {
             <span className="truncate">Reply Blacklist</span>
           </span>
           <span className="font-mono text-xs tabular-nums text-text-secondary shrink-0">
-            {bannedSpeech.phrases.length}
+            {replyBlacklist.phrases.length}
           </span>
         </button>
 
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => setIsStoryMemoryOpen(true)}
-            className="flex-1 bg-[#231c30]/90 hover:bg-[#2b223b] border border-border rounded-xl px-3 py-2.5 text-sm font-medium text-text-primary focus:outline-none focus:border-accent transition-colors flex items-center justify-between gap-2 cursor-pointer min-w-0"
-            title="View or edit Flash-compacted Story & Continuity Memory"
+            onClick={() => setIsContextMemoryModalOpen(true)}
+            className={`flex-1 border rounded-xl px-3 py-2.5 text-sm font-medium focus:outline-none focus:border-accent transition-all flex items-center justify-between gap-2 cursor-pointer min-w-0 ${
+              isMemoryEnabled
+                ? 'bg-[#231c30]/90 hover:bg-[#2b223b] border-border text-text-primary'
+                : 'bg-bg-input/50 border-border/60 text-text-secondary/60 opacity-60 hover:opacity-85 hover:bg-white/5'
+            }`}
+            title={
+              isMemoryEnabled
+                ? 'Open Context and Memory settings'
+                : 'Memory is Off — click to open Context and Memory and turn it back On'
+            }
           >
             <span className="flex items-center gap-2 min-w-0">
-              <BookOpen size={15} className="text-accent shrink-0" />
-              <span className="truncate">Memory</span>
+              <BookOpen
+                size={15}
+                className={isMemoryEnabled ? 'text-accent shrink-0' : 'text-text-secondary/60 shrink-0'}
+              />
+              <span className="truncate">{isMemoryEnabled ? 'Memory' : 'Memory Off'}</span>
             </span>
-            <span className="font-mono text-xs tabular-nums text-text-secondary shrink-0">
-              {storyMemory.summarizedTurnCount > 0 ? storyMemory.summarizedTurnCount : storyMemory.summary.trim() ? '1' : '0'}
-            </span>
+            {isMemoryEnabled && (
+              <span className="font-mono text-xs tabular-nums text-text-secondary shrink-0">
+                {storyMemory.summarizedTurnCount > 0 ? storyMemory.summarizedTurnCount : storyMemory.summary.trim() ? '1' : '0'}
+              </span>
+            )}
           </button>
 
           <button
@@ -308,9 +322,9 @@ export function LeftPanel() {
 
         <button
           type="button"
-          onClick={() => setIsContextSettingsOpen(true)}
+          onClick={() => setIsContextMemoryModalOpen(true)}
           className="w-full flex flex-col gap-1.5 px-1.5 py-1 rounded-lg hover:bg-white/5 transition-colors select-none cursor-pointer text-left"
-          title="Click to inspect token breakdown and configure rolling context refresh"
+          title="Click to open Context and Memory"
         >
           <div className="flex items-center justify-between w-full">
             <span className="text-xs font-semibold text-text-secondary">
@@ -526,13 +540,13 @@ export function LeftPanel() {
         document.body
       )}
 
-      {isBannedSpeechModalOpen && createPortal(
-        <BannedSpeechModal
-          config={bannedSpeech}
-          onClose={() => setIsBannedSpeechModalOpen(false)}
+      {isReplyBlacklistModalOpen && createPortal(
+        <ReplyBlacklistModal
+          config={replyBlacklist}
+          onClose={() => setIsReplyBlacklistModalOpen(false)}
           onSave={(nextConfig) => {
-            setBannedSpeech(nextConfig);
-            setIsBannedSpeechModalOpen(false);
+            setReplyBlacklist(nextConfig);
+            setIsReplyBlacklistModalOpen(false);
           }}
         />,
         document.body
@@ -545,19 +559,12 @@ export function LeftPanel() {
         document.body
       )}
 
-      {isStoryMemoryOpen && createPortal(
-        <StoryMemoryModal
-          onClose={() => setIsStoryMemoryOpen(false)}
-        />,
-        document.body
-      )}
-
-      {isContextSettingsOpen && createPortal(
-        <ContextSettingsModal
+      {isContextMemoryModalOpen && createPortal(
+        <ContextAndMemoryModal
           connected={connected}
           displayTokens={displayTokens}
           estimatedBreakdown={estimatedBreakdown}
-          onClose={() => setIsContextSettingsOpen(false)}
+          onClose={() => setIsContextMemoryModalOpen(false)}
         />,
         document.body
       )}

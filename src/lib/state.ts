@@ -6,7 +6,7 @@ import {
   PronunciationRule,
   AutopromptVariation,
   InitiativeMode,
-  BannedSpeechConfig,
+  ReplyBlacklistConfig,
   PersonaColorTheme,
   StoryMemoryState,
   PersonaStabilityConfig,
@@ -26,7 +26,7 @@ import {
 } from './presets';
 import { normalizeThinkingLevelForModel } from './thinking';
 import appDefaults from '../data/appDefaults.json';
-import { DEFAULT_BANNED_SPEECH_CONFIG, normalizeBannedSpeechConfig } from './bannedSpeech';
+import { DEFAULT_REPLY_BLACKLIST_CONFIG, normalizeReplyBlacklistConfig } from './replyBlacklist';
 import { USER_BUBBLE_COLORS, resolveUserColors } from './colors';
 import {
   DEFAULT_STABILITY_CONFIG,
@@ -38,46 +38,26 @@ import {
 } from './stability';
 
 export const VOICE_COMMANDS_STORAGE_KEY = 'live_persona_studio_voice_commands_v1';
-export const BANNED_SPEECH_STORAGE_KEY = 'live_persona_studio_banned_speech_v1';
+export const REPLY_BLACKLIST_STORAGE_KEY = 'live_persona_studio_reply_blacklist_v1';
 export const USER_AVATAR_STORAGE_KEY = 'live_persona_studio_user_avatar_v1';
 export const USER_PROFILE_STORAGE_KEY = 'live_persona_studio_user_profile_v1';
 export const STABILITY_CONFIG_STORAGE_KEY = 'live_persona_studio_stability_v1';
 export const TOOLS_STORAGE_KEY = 'live_persona_studio_tools_v1';
 export const TOOL_SFX_STORAGE_KEY = 'live_persona_studio_tool_sfx_v1';
+export const STORY_MEMORY_ENABLED_STORAGE_KEY = 'live_persona_studio_memory_enabled_v1';
 export const DEFAULT_HARD_RESET_KEYWORDS = 'Reset';
 
 export const DEFAULT_TOOLS: Tool[] = [
-  {
-    name: 'lingerie_offers',
-    description: 'Provides a random lingerie offer.',
-    parameters: { type: 'OBJECT', properties: {} },
-    isEnabled: false,
-  },
   {
     name: 'countdown',
     description: 'Starts a countdown from 10 to 0.',
     parameters: { type: 'OBJECT', properties: {} },
     isEnabled: false,
   },
-  {
-    name: 'analysis',
-    description: 'Records an internal scene, emotional subtext, or behavioral analysis note before replying.',
-    parameters: {
-      type: 'OBJECT',
-      properties: {
-        observation: {
-          type: 'STRING',
-          description: 'Concise internal observation about the user, subtext, or pacing.',
-        },
-      },
-    },
-    isEnabled: true,
-  },
 ];
 
-const DEFAULT_FALLBACK_USER_NAME = 'Oscar';
-const DEFAULT_FALLBACK_USER_INFO =
-  'Age - 33 years old, Location - Latvia, Height - 160cm, Build - skinny and weak, Relationship status - single, Social life - None, Relationship experience - never had a romantic relationship, still a virgin, Siblings - Older sister, Naturally nervous and awkward around women, Unemployed, HS Education (bullied), Dick size - 4cm, Permanently flaccid, Has a crush on former work colleague Simona';
+const DEFAULT_FALLBACK_USER_NAME = '';
+const DEFAULT_FALLBACK_USER_INFO = '';
 
 interface UserProfileConfig {
   name: string;
@@ -226,29 +206,29 @@ function saveVoiceCommandsConfig(isEnabled: boolean, hardResetKeywords: string):
   } catch (e) {}
 }
 
-function getSavedDefaultBannedSpeech(): BannedSpeechConfig {
-  const saved = (appDefaults as { bannedSpeech?: unknown })?.bannedSpeech;
-  return saved ? normalizeBannedSpeechConfig(saved) : normalizeBannedSpeechConfig(DEFAULT_BANNED_SPEECH_CONFIG);
+function getSavedDefaultReplyBlacklist(): ReplyBlacklistConfig {
+  const saved = (appDefaults as { replyBlacklist?: unknown })?.replyBlacklist;
+  return saved ? normalizeReplyBlacklistConfig(saved) : normalizeReplyBlacklistConfig(DEFAULT_REPLY_BLACKLIST_CONFIG);
 }
 
-function loadBannedSpeechConfig(): BannedSpeechConfig {
-  const fallback = getSavedDefaultBannedSpeech();
+function loadReplyBlacklistConfig(): ReplyBlacklistConfig {
+  const fallback = getSavedDefaultReplyBlacklist();
   if (typeof window === 'undefined') {
     return fallback;
   }
   try {
-    const raw = localStorage.getItem(BANNED_SPEECH_STORAGE_KEY);
+    const raw = localStorage.getItem(REPLY_BLACKLIST_STORAGE_KEY);
     if (raw) {
-      return normalizeBannedSpeechConfig(JSON.parse(raw));
+      return normalizeReplyBlacklistConfig(JSON.parse(raw));
     }
   } catch (e) {}
   return fallback;
 }
 
-function saveBannedSpeechConfig(config: BannedSpeechConfig): void {
+function saveReplyBlacklistConfig(config: ReplyBlacklistConfig): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(BANNED_SPEECH_STORAGE_KEY, JSON.stringify(normalizeBannedSpeechConfig(config)));
+    localStorage.setItem(REPLY_BLACKLIST_STORAGE_KEY, JSON.stringify(normalizeReplyBlacklistConfig(config)));
   } catch (e) {}
 }
 
@@ -269,6 +249,24 @@ function saveStabilityConfig(config: PersonaStabilityConfig): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STABILITY_CONFIG_STORAGE_KEY, JSON.stringify(normalizeStabilityConfig(config)));
+  } catch (e) {}
+}
+
+function loadMemoryEnabledConfig(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = localStorage.getItem(STORY_MEMORY_ENABLED_STORAGE_KEY);
+    if (raw !== null) {
+      return Boolean(JSON.parse(raw));
+    }
+  } catch (e) {}
+  return true;
+}
+
+function saveMemoryEnabledConfig(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORY_MEMORY_ENABLED_STORAGE_KEY, JSON.stringify(Boolean(enabled)));
   } catch (e) {}
 }
 
@@ -547,6 +545,7 @@ interface AppState {
   initiativeDelaySeconds: number;
   initiativeVariations: AutopromptVariation[];
   isPersonaAvatarContextEnabled: boolean;
+  isProactiveVideoEnabled: boolean;
   skipContinuationPrompt: string;
   setTemplate: (template: Template) => void;
   setSystemPrompt: (prompt: string) => void;
@@ -563,6 +562,7 @@ interface AppState {
   setInitiativeDelaySeconds: (seconds: number) => void;
   setInitiativeVariations: (variations: AutopromptVariation[]) => void;
   setIsPersonaAvatarContextEnabled: (enabled: boolean) => void;
+  setIsProactiveVideoEnabled: (enabled: boolean) => void;
   setSkipPrompt: (continuationPrompt: string) => void;
   resetSkipPrompt: () => void;
 
@@ -593,9 +593,9 @@ interface AppState {
   toggleVoiceCommandsEnabled: () => void;
   setVoiceCommandHardReset: (keywords: string) => void;
 
-  bannedSpeech: BannedSpeechConfig;
-  setBannedSpeech: (config: BannedSpeechConfig) => void;
-  resetBannedSpeechDefaults: () => void;
+  replyBlacklist: ReplyBlacklistConfig;
+  setReplyBlacklist: (config: ReplyBlacklistConfig) => void;
+  resetReplyBlacklistDefaults: () => void;
 
   storyMemory: StoryMemoryState;
   setStoryMemory: (memory: StoryMemoryState) => void;
@@ -626,9 +626,10 @@ interface AppState {
 const initialPersona = getInitialActivePersona();
 const initialSkipPrompt = getGlobalSkipPrompt();
 const initialVoiceCommands = loadVoiceCommandsConfig();
-const initialBannedSpeech = loadBannedSpeechConfig();
+const initialReplyBlacklist = loadReplyBlacklistConfig();
 const initialUserProfile = loadUserProfileConfig();
 const initialStabilityConfig = loadStabilityConfig();
+const initialMemoryEnabled = loadMemoryEnabledConfig();
 const initialTools = loadToolsConfig();
 const initialToolSfxEnabled = loadToolSfxConfig();
 
@@ -761,6 +762,7 @@ export const useAppState = create<AppState>((set) => ({
   initiativeDelaySeconds: clampInitiativeDelay(initialPersona.initiativeDelaySeconds),
   initiativeVariations: normalizeInitiativeVariations(initialPersona.initiativeVariations),
   isPersonaAvatarContextEnabled: initialPersona.isAvatarContextEnabled ?? false,
+  isProactiveVideoEnabled: Boolean(initialPersona.isProactiveVideoEnabled),
   skipContinuationPrompt: initialSkipPrompt,
   setTemplate: (template) => {
     if (typeof window !== 'undefined') {
@@ -784,6 +786,7 @@ export const useAppState = create<AppState>((set) => ({
   setInitiativeDelaySeconds: (seconds) => set({ initiativeDelaySeconds: clampInitiativeDelay(seconds) }),
   setInitiativeVariations: (initiativeVariations) => set({ initiativeVariations: normalizeInitiativeVariations(initiativeVariations) }),
   setIsPersonaAvatarContextEnabled: (isPersonaAvatarContextEnabled) => set({ isPersonaAvatarContextEnabled }),
+  setIsProactiveVideoEnabled: (isProactiveVideoEnabled) => set({ isProactiveVideoEnabled: Boolean(isProactiveVideoEnabled) }),
   setSkipPrompt: (continuationPrompt) => {
     const resolvedContinuation = continuationPrompt.trim() ? continuationPrompt : DEFAULT_SKIP_CONTINUATION_PROMPT;
     saveGlobalSkipPrompt(resolvedContinuation);
@@ -867,7 +870,7 @@ export const useAppState = create<AppState>((set) => ({
 
     const thinkingModel =
       turn.thinkingModel ??
-      (turn.thinkingText ? (state.model || 'gemini-3.1-pro-preview') : undefined);
+      (turn.thinkingText ? (state.model || 'gemini-3.1-flash-live-preview') : undefined);
     const thinkingLevel =
       turn.thinkingLevel ??
       (thinkingModel ? normalizeThinkingLevelForModel(thinkingModel, state.thinkingLevel) : undefined);
@@ -901,15 +904,15 @@ export const useAppState = create<AppState>((set) => ({
   removeTurn: (id) => set((state) => ({
     turns: state.turns.filter(t => t.id !== id)
   })),
-  clearTurns: () => set({
+  clearTurns: () => set((state) => ({
     turns: [],
-    storyMemory: { ...EMPTY_STORY_MEMORY },
+    storyMemory: { ...EMPTY_STORY_MEMORY, isEnabled: state.storyMemory.isEnabled ?? true },
     liveTokenMetrics: null,
     turnsSinceLastAnchor: 0,
     loopsBrokenCount: 0,
     avoidOpeners: [],
     lastAutoAnchorReason: null,
-  }),
+  })),
   setTurns: (turns) => set({ turns }),
 
   showSystemMessages: false,
@@ -937,21 +940,28 @@ export const useAppState = create<AppState>((set) => ({
       return { voiceCommandHardReset: resolved };
     }),
 
-  bannedSpeech: initialBannedSpeech,
-  setBannedSpeech: (config) => {
-    const normalized = normalizeBannedSpeechConfig(config);
-    saveBannedSpeechConfig(normalized);
-    set({ bannedSpeech: normalized });
+  replyBlacklist: initialReplyBlacklist,
+  setReplyBlacklist: (config) => {
+    const normalized = normalizeReplyBlacklistConfig(config);
+    saveReplyBlacklistConfig(normalized);
+    set({ replyBlacklist: normalized });
   },
-  resetBannedSpeechDefaults: () => {
-    const defaults = normalizeBannedSpeechConfig(DEFAULT_BANNED_SPEECH_CONFIG);
-    saveBannedSpeechConfig(defaults);
-    set({ bannedSpeech: defaults });
+  resetReplyBlacklistDefaults: () => {
+    const defaults = normalizeReplyBlacklistConfig(DEFAULT_REPLY_BLACKLIST_CONFIG);
+    saveReplyBlacklistConfig(defaults);
+    set({ replyBlacklist: defaults });
   },
 
-  storyMemory: { ...EMPTY_STORY_MEMORY },
-  setStoryMemory: (memory) => set({ storyMemory: normalizeStoryMemory(memory) }),
-  clearStoryMemory: () => set({ storyMemory: { ...EMPTY_STORY_MEMORY } }),
+  storyMemory: { ...EMPTY_STORY_MEMORY, isEnabled: initialMemoryEnabled },
+  setStoryMemory: (memory) => {
+    const normalized = normalizeStoryMemory(memory);
+    saveMemoryEnabledConfig(normalized.isEnabled ?? true);
+    set({ storyMemory: normalized });
+  },
+  clearStoryMemory: () =>
+    set((state) => ({
+      storyMemory: { ...EMPTY_STORY_MEMORY, isEnabled: state.storyMemory.isEnabled ?? true },
+    })),
 
   stabilityConfig: initialStabilityConfig,
   setStabilityConfig: (config) => {

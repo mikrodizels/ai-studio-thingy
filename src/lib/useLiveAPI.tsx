@@ -5,27 +5,31 @@ import { AudioRecorder } from './audio-recorder';
 import { connectLiveSession, ClientLiveSession } from './live-client';
 import {
   buildThinkingConfig,
+  isGemini4LiveModel,
+  normalizeLiveModelId,
   normalizeThinkingLevelForModel,
   usesTurnBufferedLiveAudio,
 } from './thinking';
 import { getPersonaById, getPersonaName } from './presets';
 import { resolveActiveAvatarContextParts } from './imageUtils';
 import {
+  playLoopGuardSound,
   playSnapbackIndicatorSound,
   playToolSfxSound,
+  preloadLoopGuardSound,
   preloadSnapbackIndicatorSound,
   preloadToolSfxSound,
 } from './audioClips';
 import {
-  DEFAULT_BANNED_SPEECH_THRESHOLD,
-  DEFAULT_SNAPBACK_TEXT,
+  DEFAULT_REPLY_BLACKLIST_THRESHOLD,
   applySnapbackToText,
-  findBannedSpeechMatch,
+  findReplyBlacklistMatch,
+  pickSnapbackReplacementText,
   trimTextBeforeCompletedSentence,
-} from './bannedSpeech';
+} from './replyBlacklist';
 import type { SnapbackFxMeta } from './types';
 import {
-  detectThreeTurnOpenerLoop,
+  detectAndRemoveConsecutiveLoop,
   getUnsummarizedAgedTurns,
   partitionTurnsForContext,
 } from './stability';
@@ -204,6 +208,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
   const handledVoiceResetTurnIdsRef = useRef<Set<string>>(new Set());
   const consecutiveRefusalRef = useRef<{ spotKey: string; count: number }>({ spotKey: '', count: 0 });
   const pendingSnapbackContinueRef = useRef<boolean>(false);
+  const pendingSnapbackOrphanDeletedRef = useRef<boolean>(false);
   const pendingEmitReplyFinishedOnRefreshRef = useRef<boolean>(false);
   const commitTurnBufferedUserAudioRef = useRef<() => void>(() => {});
 
@@ -355,6 +360,9 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
         return { ok: true };
       }
       const state = useAppState.getState();
+      if (state.storyMemory.isEnabled === false) {
+        return { ok: true };
+      }
       if (state.storyMemory.isLockedByUser && !force) {
         return { ok: true };
       }
@@ -427,14 +435,15 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
   const buildSessionSetup = useCallback((isSilentRefresh: boolean) => {
     const state = useAppState.getState();
 
-    const sessionModel = state.model || 'gemini-3.1-pro-preview';
+    const sessionModel = normalizeLiveModelId(state.model);
     const sessionThinkingLevel = normalizeThinkingLevelForModel(sessionModel, state.thinkingLevel);
 
-    let liveModel = sessionModel;
-    if (liveModel === 'gemini-3.1-pro-preview') {
-      liveModel = 'gemini-3.1-flash-live-preview';
-    }
+    const liveModel = sessionModel;
     const isExtendedThinkingModel = liveModel === 'gemini-3.8-live-extended-thinking';
+    const isGemini4Live = isGemini4LiveModel(liveModel);
+    const requiresNonBlockingTools =
+      isExtendedThinkingModel ||
+      (isGemini4Live && sessionThinkingLevel !== 'none' && sessionThinkingLevel !== 'minimal');
 
     const functionDeclarations = state.tools
       .filter((t) => t.isEnabled)
@@ -446,7 +455,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
         return {
           name: t.name,
           description: t.description,
-          ...(isExtendedThinkingModel ? { behavior: 'NON_BLOCKING' } : {}),
+          ...(requiresNonBlockingTools ? { behavior: 'NON_BLOCKING' } : {}),
           ...(hasProps ? { parameters: t.parameters } : {}),
         };
       });
@@ -493,7 +502,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
     }
 
     let storyMemoryDirective = '';
-    if (state.storyMemory.summary.trim()) {
+    if (state.storyMemory.isEnabled !== false && state.storyMemory.summary.trim()) {
       storyMemoryDirective = `\n\n=== LONG-TERM STORY & CONTINUITY MEMORY ===\n${state.storyMemory.summary.trim()}\n=============================================`;
     }
 
@@ -530,7 +539,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
     }
 
     const thinkingConfig = buildThinkingConfig(
-      state.model || 'gemini-3.1-pro-preview',
+      sessionModel,
       state.thinkingLevel
     );
 
@@ -554,6 +563,14 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
         },
         sessionResumption: {},
         ...(thinkingConfig ? { thinkingConfig } : {}),
+        ...(isGemini4Live && state.isProactiveVideoEnabled
+          ? {
+              proactivity: {
+                proactiveAudio: true,
+                proactiveVideo: true,
+              },
+            }
+          : {}),
         systemInstruction: {
           parts: [
             {
@@ -812,6 +829,8 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
 
                 if (pendingSnapbackContinueRef.current) {
                   pendingSnapbackContinueRef.current = false;
+                  const orphanDeleted = pendingSnapbackOrphanDeletedRef.current;
+                  pendingSnapbackOrphanDeletedRef.current = false;
                   pendingEmitReplyFinishedOnRefreshRef.current = false;
                   session.sendClientContent({
                     turns: [
@@ -820,7 +839,9 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                         parts: [
                           ...avatarContext.liveParts,
                           {
-                            text: '[System: Continue speaking in character seamlessly from your last words without repeating them or acknowledging this note.]',
+                            text: orphanDeleted
+                              ? '[System: Respond directly to the user in character naturally without acknowledging this note.]'
+                              : '[System: Continue speaking in character seamlessly from your last words without repeating them or acknowledging this note.]',
                           },
                         ],
                       },
@@ -1329,12 +1350,12 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                     : '';
                 const candidateText = (isUpdatingAgentTurn ? lastTurn.text + separator : '') + chunkText;
 
-                const bannedMatch = findBannedSpeechMatch(
+                const blacklistMatch = findReplyBlacklistMatch(
                   candidateText,
-                  state.bannedSpeech?.phrases || []
+                  state.replyBlacklist?.phrases || []
                 );
 
-                if (bannedMatch) {
+                if (blacklistMatch) {
                   clearAudioCompletionTimer();
                   isAgentStreamingRef.current = false;
                   pendingSilentRefreshRef.current = false;
@@ -1357,7 +1378,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
 
                   const trimmedText = trimTextBeforeCompletedSentence(
                     candidateText,
-                    bannedMatch.matchIndex
+                    blacklistMatch.matchIndex
                   );
 
                   const priorTurns = isUpdatingAgentTurn
@@ -1371,7 +1392,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                   const nextCount = (prevTracker.spotKey === spotKey ? prevTracker.count : 0) + 1;
                   consecutiveRefusalRef.current = { spotKey, count: nextCount };
 
-                  const threshold = state.bannedSpeech?.consecutiveThreshold ?? DEFAULT_BANNED_SPEECH_THRESHOLD;
+                  const threshold = state.replyBlacklist?.consecutiveThreshold ?? DEFAULT_REPLY_BLACKLIST_THRESHOLD;
 
                   if (nextCount < threshold) {
                     if (trimmedText) {
@@ -1394,6 +1415,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                     }
 
                     pendingSnapbackContinueRef.current = false;
+                    pendingSnapbackOrphanDeletedRef.current = false;
                     pendingEmitReplyFinishedOnRefreshRef.current = Boolean(trimmedText);
                     void silentRefreshSessionRef.current();
                     return;
@@ -1402,21 +1424,27 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                   // Threshold reached: escalate according to configured recovery mode
                   consecutiveRefusalRef.current = { spotKey, count: 0 };
 
-                  if (state.bannedSpeech?.recoveryMode === 'snapback') {
-                    const soundOn = Boolean(state.bannedSpeech.snapbackSoundEnabled);
+                  if (state.replyBlacklist?.recoveryMode === 'snapback') {
+                    const soundOn = Boolean(state.replyBlacklist.snapbackSoundEnabled);
                     if (soundOn) {
                       playSnapbackIndicatorSound();
                     }
-                    const snapbackTextValue =
-                      state.bannedSpeech.snapbackText || DEFAULT_SNAPBACK_TEXT;
+                    const snapbackTextValue = pickSnapbackReplacementText(state.replyBlacklist);
                     const snapbackReply = applySnapbackToText(
                       trimmedText,
                       snapbackTextValue
                     );
                     const cleanPre = trimmedText.trim();
                     const cleanSnap = snapbackTextValue.trim();
+                    const isOrphanedSnapback =
+                      cleanPre.length === 0 &&
+                      cleanSnap.length > 0 &&
+                      snapbackReply.trim() === cleanSnap;
+                    const shouldDeleteOrphaned =
+                      Boolean(state.replyBlacklist.snapbackDeleteOrphaned) &&
+                      isOrphanedSnapback;
                     const snapbackFx: SnapbackFxMeta | undefined =
-                      soundOn && cleanSnap
+                      soundOn && cleanSnap && !shouldDeleteOrphaned
                         ? {
                             id: `sb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                             start: cleanPre ? cleanPre.length + 1 : 0,
@@ -1432,7 +1460,10 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                         audioData: undefined,
                         snapbackFx,
                       });
-                    } else {
+                      if (shouldDeleteOrphaned) {
+                        state.removeTurn(lastTurn.id);
+                      }
+                    } else if (!shouldDeleteOrphaned) {
                       state.addTurn({
                         role: 'agent',
                         text: snapbackReply,
@@ -1441,9 +1472,11 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                       });
                     }
 
-                    const autoContinue = Boolean(state.bannedSpeech.snapbackAutoContinue);
+                    const autoContinue = Boolean(state.replyBlacklist.snapbackAutoContinue);
                     pendingSnapbackContinueRef.current = autoContinue;
-                    pendingEmitReplyFinishedOnRefreshRef.current = !autoContinue;
+                    pendingSnapbackOrphanDeletedRef.current = autoContinue && shouldDeleteOrphaned;
+                    pendingEmitReplyFinishedOnRefreshRef.current =
+                      !autoContinue && !shouldDeleteOrphaned;
                     void silentRefreshSessionRef.current();
                     return;
                   }
@@ -1470,7 +1503,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
 
                   if (typeof window !== 'undefined') {
                     window.dispatchEvent(
-                      new CustomEvent('banned-speech-auto-regenerate', {
+                      new CustomEvent('reply-blacklist-auto-regenerate', {
                         detail: { turnId: targetTurnId },
                       })
                     );
@@ -1515,23 +1548,70 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                   const lastTurn = state.turns[state.turns.length - 1];
                   if (lastTurn?.role === 'agent') {
                     let finalizedText = lastTurn.text;
+                    let pendingLoopGuardTurn: {
+                      removedLoopText: string;
+                      replyCount: number;
+                      personaName: string;
+                      targetTurnIds: string[];
+                    } | null = null;
 
-                    // 3x consecutive opener loop breaker (e.g. <laughter> or identical opening phrase 3x in a row)
+                    // Configurable Loop Guard: removes longest repeated substring across N consecutive agent replies (keeping #1)
                     if (state.stabilityConfig.antiRepetitionEnabled && finalizedText.trim()) {
-                      const loopResult = detectThreeTurnOpenerLoop(state.turns, lastTurn.id);
+                      const loopResult = detectAndRemoveConsecutiveLoop(
+                        state.turns,
+                        lastTurn.id,
+                        state.stabilityConfig.loopGuardReplyCount,
+                        state.stabilityConfig.loopGuardMinChars
+                      );
                       if (loopResult?.triggered) {
-                        finalizedText = loopResult.cleanedText;
+                        for (const u of loopResult.updates) {
+                          if (u.turnId === lastTurn.id) {
+                            finalizedText = u.cleanedText;
+                          } else {
+                            const existingTurn = state.turns.find((t) => t.id === u.turnId);
+                            if (existingTurn?.variants && existingTurn.variants.length > 0) {
+                              const vIdx =
+                                existingTurn.currentVariantIndex ?? existingTurn.variants.length - 1;
+                              const nextVariants = [...existingTurn.variants];
+                              nextVariants[vIdx] = {
+                                ...nextVariants[vIdx],
+                                text: u.cleanedText,
+                              };
+                              state.updateTurn(u.turnId, {
+                                text: u.cleanedText,
+                                variants: nextVariants,
+                              });
+                            } else {
+                              state.updateTurn(u.turnId, { text: u.cleanedText });
+                            }
+                          }
+                        }
+
                         const nextAvoid = [
-                          ...state.avoidOpeners.filter((o) => o !== loopResult.openerLabel),
-                          loopResult.openerLabel,
+                          ...state.avoidOpeners.filter((o) => o !== loopResult.removedLoopText),
+                          loopResult.removedLoopText,
                         ].slice(-4);
                         state.setAnchorTelemetry({
                           loopsBrokenCount: state.loopsBrokenCount + 1,
                           avoidOpeners: nextAvoid,
                         });
-                        pendingSteerNoteRef.current = `Avoid starting replies with "${loopResult.openerLabel}". Immediately use a distinct opening cadence, tag, and phrasing.`;
+                        pendingSteerNoteRef.current = `Stop repeating "${loopResult.removedLoopText}" across consecutive replies. Formulate fresh, distinct phrasing while staying completely in character.`;
                         pendingSilentRefreshRef.current = true;
-                        pendingAnchorReasonRef.current = 'Opener Loop Guard';
+                        pendingAnchorReasonRef.current = 'Loop Guard';
+
+                        if (state.stabilityConfig.loopGuardSoundEnabled) {
+                          playLoopGuardSound();
+                        }
+
+                        const activePersona = getPersonaById(state.template);
+                        const personaName =
+                          activePersona?.name || getPersonaName(state.template);
+                        pendingLoopGuardTurn = {
+                          removedLoopText: loopResult.removedLoopText,
+                          replyCount: loopResult.replyCount,
+                          personaName,
+                          targetTurnIds: loopResult.updates.map((u) => u.turnId),
+                        };
                       }
                     }
 
@@ -1542,6 +1622,22 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
                         ? { thinkingText: lastTurn.thinkingText.trim() }
                         : {}),
                     });
+
+                    if (pendingLoopGuardTurn) {
+                      state.addTurn({
+                        role: 'system',
+                        text: `Loop Guard removed "${pendingLoopGuardTurn.removedLoopText}" from the last ${pendingLoopGuardTurn.replyCount} consecutive replies of ${pendingLoopGuardTurn.personaName}`,
+                        isFinal: true,
+                        loopGuardPurge: {
+                          id: `lg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                          removedText: pendingLoopGuardTurn.removedLoopText,
+                          replyCount: pendingLoopGuardTurn.replyCount,
+                          personaName: pendingLoopGuardTurn.personaName,
+                          targetTurnIds: pendingLoopGuardTurn.targetTurnIds,
+                          triggeredAt: Date.now(),
+                        },
+                      });
+                    }
 
                     const nextAnchorCount = state.turnsSinceLastAnchor + 1;
                     state.setAnchorTelemetry({ turnsSinceLastAnchor: nextAnchorCount });
@@ -1675,6 +1771,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
     isAgentStreamingRef.current = false;
     pendingSilentRefreshRef.current = false;
     pendingSnapbackContinueRef.current = false;
+    pendingSnapbackOrphanDeletedRef.current = false;
     pendingEmitReplyFinishedOnRefreshRef.current = false;
     pendingSteerNoteRef.current = null;
     pendingAnchorReasonRef.current = null;
@@ -1687,8 +1784,11 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
 
     try {
       const appState = useAppState.getState();
-      if (appState.bannedSpeech?.snapbackSoundEnabled) {
+      if (appState.replyBlacklist?.snapbackSoundEnabled) {
         preloadSnapbackIndicatorSound();
+      }
+      if (appState.stabilityConfig?.loopGuardSoundEnabled) {
+        preloadLoopGuardSound();
       }
       if (appState.isToolSfxEnabled) {
         preloadToolSfxSound();
@@ -1733,6 +1833,7 @@ export function LiveAPIProvider({ children }: { children: ReactNode }) {
     isAgentStreamingRef.current = false;
     pendingSilentRefreshRef.current = false;
     pendingSnapbackContinueRef.current = false;
+    pendingSnapbackOrphanDeletedRef.current = false;
     pendingEmitReplyFinishedOnRefreshRef.current = false;
     pendingSteerNoteRef.current = null;
     pendingAnchorReasonRef.current = null;

@@ -291,46 +291,60 @@ export function SystemPromptModal({
           </div>
 
           <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-[#ffffff10] bg-[#231e30] shrink-0">
-            <div className="h-[34px] inline-flex items-center gap-1 px-2.5 rounded-xl border border-white/10 bg-[#2a2438] text-text-secondary select-none">
-              {activeVariantIndex > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchVariant(activeVariantIndex - 1)}
-                  className="p-1 -ml-1 rounded-lg hover:text-accent hover:bg-white/5 transition-colors cursor-pointer flex items-center justify-center"
-                  title={`System Prompt ${activeVariantIndex}`}
-                  aria-label={`Switch to System Prompt ${activeVariantIndex}`}
-                >
-                  <ChevronLeft size={14} strokeWidth={2.5} />
-                </button>
-              )}
-              <span className="font-mono text-xs font-semibold text-text-primary tabular-nums px-1 leading-none">
+            <div className="h-8 inline-flex items-center gap-1 px-2.5 rounded-xl border border-white/10 bg-[#2a2438] text-text-secondary select-none">
+              <button
+                type="button"
+                disabled={activeVariantIndex === 0}
+                tabIndex={activeVariantIndex > 0 ? 0 : -1}
+                aria-hidden={activeVariantIndex === 0}
+                onClick={() => handleSwitchVariant(activeVariantIndex - 1)}
+                className={`p-1 -ml-1 rounded-lg flex items-center justify-center transition-colors ${
+                  activeVariantIndex > 0
+                    ? 'hover:text-accent hover:bg-white/5 cursor-pointer'
+                    : 'invisible pointer-events-none'
+                }`}
+                title={activeVariantIndex > 0 ? `System Prompt ${activeVariantIndex}` : undefined}
+                aria-label={`Switch to System Prompt ${activeVariantIndex}`}
+              >
+                <ChevronLeft size={14} strokeWidth={2.5} />
+              </button>
+              <span className="font-mono text-xs font-semibold text-text-primary tabular-nums px-1 leading-none text-center">
                 {activeVariantIndex + 1}
               </span>
-              {activeVariantIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1 && (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchVariant(activeVariantIndex + 1)}
-                  className="p-1 -mr-1 rounded-lg hover:text-accent hover:bg-white/5 transition-colors cursor-pointer flex items-center justify-center"
-                  title={`System Prompt ${activeVariantIndex + 2}`}
-                  aria-label={`Switch to System Prompt ${activeVariantIndex + 2}`}
-                >
-                  <ChevronRight size={14} strokeWidth={2.5} />
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={activeVariantIndex >= MAX_SYSTEM_PROMPT_VARIANTS - 1}
+                tabIndex={activeVariantIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1 ? 0 : -1}
+                aria-hidden={activeVariantIndex >= MAX_SYSTEM_PROMPT_VARIANTS - 1}
+                onClick={() => handleSwitchVariant(activeVariantIndex + 1)}
+                className={`p-1 -mr-1 rounded-lg flex items-center justify-center transition-colors ${
+                  activeVariantIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1
+                    ? 'hover:text-accent hover:bg-white/5 cursor-pointer'
+                    : 'invisible pointer-events-none'
+                }`}
+                title={
+                  activeVariantIndex < MAX_SYSTEM_PROMPT_VARIANTS - 1
+                    ? `System Prompt ${activeVariantIndex + 2}`
+                    : undefined
+                }
+                aria-label={`Switch to System Prompt ${activeVariantIndex + 2}`}
+              >
+                <ChevronRight size={14} strokeWidth={2.5} />
+              </button>
             </div>
 
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={handleCloseModal}
-                className="px-4 py-2 rounded-xl border border-white/10 text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
+                className="h-8 px-4 inline-flex items-center justify-center rounded-xl border border-white/10 text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleSaveModal}
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-[#1e1a29] bg-accent hover:bg-accent/90 transition-colors cursor-pointer shadow-sm"
+                className="h-8 px-5 inline-flex items-center justify-center rounded-xl text-xs font-semibold text-[#1e1a29] bg-accent hover:bg-accent/90 transition-colors cursor-pointer shadow-sm"
               >
                 Save
               </button>

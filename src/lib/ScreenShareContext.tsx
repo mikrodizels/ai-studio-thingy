@@ -6,6 +6,7 @@ export interface ScreenCropRegion {
   y: number;
   width: number;
   height: number;
+  aspectLabel?: string;
 }
 
 export function computeModelFrameSize(
@@ -200,7 +201,8 @@ export function ScreenShareProvider({ children }: { children: ReactNode }) {
           prev.x === region.x &&
           prev.y === region.y &&
           prev.width === region.width &&
-          prev.height === region.height);
+          prev.height === region.height &&
+          prev.aspectLabel === region.aspectLabel);
       if (isUnchanged) return;
 
       cropRegionRef.current = region;

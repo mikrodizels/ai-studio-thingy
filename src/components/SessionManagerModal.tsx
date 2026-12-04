@@ -139,7 +139,9 @@ export function SessionManagerModal({ onClose }: { onClose: () => void }) {
       userColors,
       isUserInfoEnabled,
       isUserAvatarContextEnabled,
-      ...(storyMemory.summary.trim() ? { storyMemory: { ...storyMemory } } : {}),
+      ...(storyMemory.isEnabled !== false && storyMemory.summary.trim()
+        ? { storyMemory: { ...storyMemory } }
+        : {}),
       turns: cloneTurns(turns),
     };
   };
@@ -249,7 +251,7 @@ export function SessionManagerModal({ onClose }: { onClose: () => void }) {
     md += `- **Agent**: ${agentName} (${voice})\n`;
     md += `- **Model**: ${model} (Thinking: ${thinkingLevel})\n`;
     md += `- **Turns**: ${turns.length} (${tokenInfo.totalTokens} / ${maxContextSize} tokens)\n\n`;
-    if (storyMemory.summary.trim()) {
+    if (storyMemory.isEnabled !== false && storyMemory.summary.trim()) {
       md += `## Story Memory\n\n${storyMemory.summary.trim()}\n\n`;
     }
     md += `---\n\n`;
@@ -294,7 +296,7 @@ export function SessionManagerModal({ onClose }: { onClose: () => void }) {
         model,
         thinkingLevel,
         systemPrompt,
-        ...(storyMemory.summary.trim() ? { storyMemory } : {})
+        ...(storyMemory.isEnabled !== false && storyMemory.summary.trim() ? { storyMemory } : {})
       },
       turns: turns.map(t => ({
         id: t.id,
@@ -447,7 +449,7 @@ export function SessionManagerModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 z-50">
-      <div className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div className="bg-[#2a2438] border border-[#ffffff18] rounded-3xl w-[1346px] max-w-[calc(100vw-2rem)] h-[740px] max-h-[calc(100vh-2rem)] flex flex-col shadow-2xl overflow-hidden font-sans text-xs leading-relaxed">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-[#ffffff10] bg-[#231e30]">
           <div>

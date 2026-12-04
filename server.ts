@@ -48,7 +48,7 @@ app.use('/audio', express.static(path.resolve(__dirname, 'public', 'audio'), {
       res.setHeader('Content-Type', 'audio/opus');
     }
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'no-cache');
   }
 }));
 
@@ -491,28 +491,39 @@ app.post('/api/dev/save-defaults', (req, res) => {
           : 'Reset',
     };
 
-    const bs = body.bannedSpeech;
-    let normalizedBannedSpeech: Record<string, any> | undefined;
-    if (bs && typeof bs === 'object' && !Array.isArray(bs)) {
-      const phrases = Array.isArray(bs.phrases)
-        ? bs.phrases
+    const rb = body.replyBlacklist;
+    let normalizedReplyBlacklist: Record<string, any> | undefined;
+    if (rb && typeof rb === 'object' && !Array.isArray(rb)) {
+      const phrases = Array.isArray(rb.phrases)
+        ? rb.phrases
             .filter((entry: unknown): entry is string => typeof entry === 'string' && entry.trim().length > 0)
             .map((entry: string) => entry.trim())
             .slice(0, 200)
         : [];
-      const thresholdRaw = typeof bs.consecutiveThreshold === 'number' && Number.isFinite(bs.consecutiveThreshold)
-        ? bs.consecutiveThreshold
+      const thresholdRaw = typeof rb.consecutiveThreshold === 'number' && Number.isFinite(rb.consecutiveThreshold)
+        ? rb.consecutiveThreshold
         : 3;
-      normalizedBannedSpeech = {
+      const fallbackSnapback =
+        typeof rb.snapbackText === 'string' && rb.snapbackText.trim()
+          ? rb.snapbackText.trim()
+          : 'ugh... like';
+      const rawVariants = Array.isArray(rb.snapbackVariants)
+        ? rb.snapbackVariants
+            .filter((entry: unknown): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+            .map((entry: string) => entry.trim())
+            .slice(0, 5)
+        : [];
+      const snapbackVariants = rawVariants.length > 0 ? rawVariants : [fallbackSnapback];
+      normalizedReplyBlacklist = {
         phrases,
         consecutiveThreshold: Math.min(10, Math.max(1, Math.round(thresholdRaw))),
-        recoveryMode: bs.recoveryMode === 'snapback' ? 'snapback' : 'regenerate',
-        snapbackText:
-          typeof bs.snapbackText === 'string' && bs.snapbackText.trim()
-            ? bs.snapbackText.trim()
-            : '<giggle> Anyway, as I was totally saying...',
-        snapbackAutoContinue: Boolean(bs.snapbackAutoContinue),
-        snapbackSoundEnabled: Boolean(bs.snapbackSoundEnabled),
+        recoveryMode: rb.recoveryMode === 'snapback' ? 'snapback' : 'regenerate',
+        snapbackText: snapbackVariants[0],
+        snapbackVariants,
+        snapbackAutoContinue: Boolean(rb.snapbackAutoContinue),
+        snapbackSoundEnabled: Boolean(rb.snapbackSoundEnabled),
+        snapbackDeleteOrphaned:
+          rb.snapbackDeleteOrphaned !== undefined ? Boolean(rb.snapbackDeleteOrphaned) : true,
       };
     }
 
@@ -533,7 +544,7 @@ app.post('/api/dev/save-defaults', (req, res) => {
       ...(normalizedUser ? { user: normalizedUser } : {}),
       skipPrompt: normalizedSkipPrompt,
       voiceCommands: normalizedVoiceCommands,
-      ...(normalizedBannedSpeech ? { bannedSpeech: normalizedBannedSpeech } : {}),
+      ...(normalizedReplyBlacklist ? { replyBlacklist: normalizedReplyBlacklist } : {}),
       ...(normalizedTools ? { tools: normalizedTools } : {}),
     };
 
@@ -1295,6 +1306,10 @@ async function generateLivePreviewWav({
       liveConfig.thinkingConfig = {
         thinkingLevel: 'LOW'
       };
+    } else if (liveModel === 'gemini-4-live') {
+      liveConfig.thinkingConfig = {
+        thinkingLevel: 'MINIMAL'
+      };
     } else if (liveModel.startsWith('gemini-2.5')) {
       liveConfig.thinkingConfig = {
         thinkingBudget: 0
@@ -1367,8 +1382,9 @@ app.post('/api/gemini/preview-line', async (req, res) => {
     const wavBuffer = await generateLivePreviewWav({
       model,
       voiceName,
-      systemInstruction: 'You are reading a voice preview snippet aloud. Say ONLY the exact sentence requested by the user, with no extra prefix, no commentary, and in full character.',
-      userPrompt: `Say clearly: ${text}`
+      systemInstruction:
+        'You are reading a voice preview snippet aloud. Say ONLY the exact spoken words requested by the user, with no extra prefix, no repeats, no commentary, and in full character. Treat any angle-bracketed tags (such as <ugh>, <groan>, or <heavy breath>) strictly as non-verbal vocal performance cues—express those sounds naturally and NEVER speak the tag words out loud.',
+      userPrompt: `Perform naturally: ${text}`
     });
     res.setHeader('Content-Type', 'audio/wav');
     res.send(wavBuffer);

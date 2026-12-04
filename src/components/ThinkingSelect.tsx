@@ -54,6 +54,14 @@ export function ThinkingIcon({
           fillOpacity: 0.14,
           sparkleScale: 0.72,
         };
+      case 'minimal':
+        return {
+          c1: '#67E8F9',
+          c2: '#94E2CD',
+          c3: '#BAE6FD',
+          fillOpacity: 0.1,
+          sparkleScale: 0.58,
+        };
       default:
         return {
           c1: '#8F87A6',
